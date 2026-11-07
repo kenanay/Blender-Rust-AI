@@ -1,0 +1,17 @@
+[package]
+name = "dataset"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+polars = { version = "0.55.2", features = ["lazy", "parquet", "dtype-full", "temporal", "describe"] }
+rand = { version = "0.10.3", features = ["std_rng"] }
+schema = { version = "0.1.0", path = "../schema" }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

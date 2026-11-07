@@ -5,7 +5,7 @@ members = [
     "crates/ingest",
     "crates/validation",
     "apps/cli"
-]
+, "crates/dataset"]
 
 [workspace.package]
 version = "0.1.0"
