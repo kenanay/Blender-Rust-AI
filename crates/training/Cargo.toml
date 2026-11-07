@@ -12,6 +12,7 @@ dataset = { path = "../dataset" }
 
 # ML Framework
 burn = "0.22"
+burn-store = "0.22"
 
 # Data processing
 polars = { version = "0.55", features = ["lazy", "parquet", "dtype-full"] }

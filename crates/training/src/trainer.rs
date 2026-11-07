@@ -23,7 +23,7 @@ pub struct PhysicsTrainer {
     device: Device,
     
     /// Best validation loss seen so far
-    best_val_loss: f32,
+    pub best_val_loss: f32,
     
     /// Epochs without improvement
     epochs_without_improvement: usize,
@@ -169,6 +169,48 @@ impl PhysicsTrainer {
     /// Get mutable reference to the model
     pub fn model_mut(&mut self) -> &mut PhysicsMLP {
         &mut self.model
+    }
+    
+    /// Make predictions on input features (inference mode)
+    ///
+    /// # Arguments
+    /// - `features`: [batch, 13] input tensor
+    ///
+    /// # Returns
+    /// - Predictions [batch, 6] tensor
+    pub fn predict(&self, features: Tensor<2>) -> Tensor<2> {
+        let model_valid = self.model.valid();
+        model_valid.forward(features)
+    }
+    
+    /// Save model to file
+    ///
+    /// # Arguments
+    /// - `path`: Path to save the model
+    pub fn save_model(&self, path: impl AsRef<std::path::Path>) -> anyhow::Result<()> {
+        use burn_store::{BurnpackStore, ModuleSnapshot};
+        
+        // Create store and save model
+        let mut store = BurnpackStore::from_file(path.as_ref()).overwrite(true);
+        self.model.save_into(&mut store)
+            .map_err(|e| anyhow::anyhow!("Failed to save model: {:?}", e))?;
+        
+        Ok(())
+    }
+    
+    /// Load model from file
+    ///
+    /// # Arguments
+    /// - `path`: Path to load the model from
+    pub fn load_model(&mut self, path: impl AsRef<std::path::Path>) -> anyhow::Result<()> {
+        use burn_store::{BurnpackStore, ModuleSnapshot};
+        
+        // Load from store
+        let mut store = BurnpackStore::from_file(path.as_ref());
+        self.model.load_from(&mut store)
+            .map_err(|e| anyhow::anyhow!("Failed to load model: {:?}", e))?;
+        
+        Ok(())
     }
 }
 

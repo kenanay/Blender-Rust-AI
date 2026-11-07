@@ -40,6 +40,14 @@ fn main() -> Result<()> {
         "smoke-test" => {
             smoke_test_command()
         }
+        "evaluate" => {
+            if args.len() < 3 {
+                eprintln!("Hata: Model yolu gerekli");
+                eprintln!("Kullanım: {} evaluate <model_path>", args[0]);
+                std::process::exit(1);
+            }
+            evaluate_command(&args[2])
+        }
         "help" | "--help" | "-h" => {
             print_usage();
             Ok(())
@@ -63,6 +71,7 @@ fn print_usage() {
     println!("  stats <jsonl_dosyası>     JSONL dosyası istatistiklerini gösterir");
     println!("  prepare                   Smoke test verilerini hazırlar (JSONL → Parquet)");
     println!("  smoke-test                ML modelini smoke test ile eğitir");
+    println!("  evaluate <model_path>     Eğitilmiş modeli test setinde değerlendirir");
     println!("  help                      Bu yardım mesajını gösterir");
     println!();
     println!("ÖRNEKLER:");
@@ -147,11 +156,13 @@ fn stats_command(path: &str) -> Result<()> {
 fn smoke_test_command() -> Result<()> {
     use training::{run_smoke_test, TrainingConfig};
     use burn::tensor::Device;
+    use std::fs;
     
     println!("🔥 Starting ML Smoke Test\n");
     
     let train_path = "output/smoke_test/train_features.parquet";
     let val_path = "output/smoke_test/val_features.parquet";
+    let model_path = "output/smoke_test/best_model.bin";
     
     if !Path::new(train_path).exists() {
         anyhow::bail!("Training data not found: {}\n\nRun 'prepare' command first.", train_path);
@@ -160,12 +171,21 @@ fn smoke_test_command() -> Result<()> {
         anyhow::bail!("Validation data not found: {}\n\nRun 'prepare' command first.", val_path);
     }
     
+    // Create output directory
+    fs::create_dir_all("output/smoke_test")
+        .context("Failed to create output directory")?;
+    
     // Use CPU with autodiff enabled
     let device = Device::default().autodiff();
     let config = TrainingConfig::smoke_test();
     
-    let history = run_smoke_test(train_path, val_path, device, config)
-        .context("Smoke test failed")?;
+    let history = run_smoke_test(
+        train_path,
+        val_path,
+        device,
+        config,
+        Some(model_path)
+    ).context("Smoke test failed")?;
     
     println!("\n=== Training History ===");
     println!("Epochs completed: {}", history.len());
@@ -181,6 +201,75 @@ fn smoke_test_command() -> Result<()> {
         let improvement = (first.train_loss - last.train_loss) / first.train_loss * 100.0;
         println!("Loss improvement:   {:.1}%", improvement);
     }
+    
+    println!("\n✅ Training complete!");
+    println!("\n📊 To evaluate the model, run:");
+    println!("   cargo run --bin physics-ai-cli evaluate {}", model_path);
+    
+    Ok(())
+}
+
+fn evaluate_command(model_path: &str) -> Result<()> {
+    use training::{
+        evaluate_model, load_tensors_from_parquet,
+        save_metrics_to_csv, PhysicsTrainer, TrainingConfig,
+    };
+    use burn::tensor::Device;
+    
+    println!("📊 Model Evaluation\n");
+    
+    // Check if model file exists
+    if !Path::new(model_path).exists() {
+        anyhow::bail!("Model file not found: {}", model_path);
+    }
+    
+    // Check if test data exists
+    let test_path = "output/smoke_test/test_features.parquet";
+    if !Path::new(test_path).exists() {
+        anyhow::bail!("Test data not found: {}\n\nRun 'prepare' command first.", test_path);
+    }
+    
+    println!("Loading model from: {}", model_path);
+    
+    // Initialize trainer and load model
+    let device = Device::default();
+    let config = TrainingConfig::smoke_test();
+    let mut trainer = PhysicsTrainer::new(config, device.clone());
+    
+    trainer.load_model(model_path)
+        .context("Failed to load model")?;
+    
+    println!("✅ Model loaded successfully\n");
+    
+    // Evaluate on all splits
+    println!("=== Evaluating on All Splits ===\n");
+    
+    let splits = vec![
+        ("train", "output/smoke_test/train_features.parquet"),
+        ("val", "output/smoke_test/val_features.parquet"),
+        ("test", test_path),
+    ];
+    
+    for (split_name, split_path) in splits {
+        println!("--- {} Set ---", split_name.to_uppercase());
+        
+        // Load data
+        let (features, targets) = load_tensors_from_parquet(split_path, &device)
+            .with_context(|| format!("Failed to load {} data", split_name))?;
+        
+        // Compute metrics
+        let metrics = evaluate_model(&trainer, features, targets);
+        println!("{}", metrics);
+        
+        // Save metrics to CSV
+        let metrics_path = format!("output/smoke_test/{}_metrics.csv", split_name);
+        save_metrics_to_csv(&metrics, split_name, &metrics_path)
+            .context("Failed to save metrics")?;
+        
+        println!("💾 Metrics saved to: {}\n", metrics_path);
+    }
+    
+    println!("✅ Evaluation complete!");
     
     Ok(())
 }

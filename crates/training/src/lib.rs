@@ -4,12 +4,17 @@
 
 mod config;
 mod data_loader;
+mod evaluation;
 mod metrics;
 mod smoke_test;
 mod trainer;
 
 pub use config::TrainingConfig;
 pub use data_loader::{create_batches, load_tensors_from_parquet};
+pub use evaluation::{
+    evaluate_model, load_dataframes_from_parquet, save_metrics_to_csv,
+    save_predictions_to_parquet, EvaluationMetrics,
+};
 pub use metrics::{PhysicsMetrics, TrainingMetrics};
 pub use smoke_test::run_smoke_test;
 pub use trainer::PhysicsTrainer;

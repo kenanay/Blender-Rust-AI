@@ -15,6 +15,7 @@ use std::path::Path;
 /// - `val_path`: Path to val_features.parquet
 /// - `device`: Device to train on
 /// - `config`: Training configuration
+/// - `model_save_path`: Optional path to save the best model
 ///
 /// # Returns
 /// - Training history
@@ -23,7 +24,9 @@ pub fn run_smoke_test(
     val_path: impl AsRef<Path>,
     device: Device,
     config: TrainingConfig,
+    model_save_path: Option<impl AsRef<Path>>,
 ) -> Result<Vec<TrainingMetrics>> {
+    let model_save_path = model_save_path.map(|p| p.as_ref().to_path_buf());
     println!("=== Physics MLP Smoke Test ===\n");
     println!("Configuration:");
     println!("  Learning Rate: {}", config.learning_rate);
@@ -85,6 +88,14 @@ pub fn run_smoke_test(
         let is_best = trainer.update_early_stopping(val_loss);
         let best_marker = if is_best { " 🌟" } else { "" };
 
+        // Save best model
+        if is_best {
+            if let Some(ref save_path) = model_save_path {
+                trainer.save_model(save_path)
+                    .context("Failed to save model")?;
+            }
+        }
+
         // Record metrics
         let metrics = TrainingMetrics {
             epoch,
@@ -117,6 +128,12 @@ pub fn run_smoke_test(
     let val_metrics = trainer.evaluate_batch(val_features, val_targets);
     println!("{}", val_metrics);
 
+    // Print best model info
+    if let Some(ref save_path) = model_save_path {
+        println!("\n✅ Best model saved to: {}", save_path.display());
+        println!("   Best val loss: {:.6}", trainer.best_val_loss);
+    }
+
     Ok(history)
 }
 
@@ -140,7 +157,7 @@ mod tests {
         let device = Device::default();
         let config = TrainingConfig::smoke_test();
 
-        let result = run_smoke_test(train_path, val_path, device, config);
+        let result = run_smoke_test(train_path, val_path, device, config, None::<&str>);
         assert!(result.is_ok(), "Smoke test failed: {:?}", result.err());
 
         let history = result.unwrap();
