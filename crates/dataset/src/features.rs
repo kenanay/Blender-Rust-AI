@@ -1,7 +1,12 @@
-//! Feature Extraction
+//! Feature Extraction - STAGE 3.1 FIXED
 //!
 //! Simülasyon verilerinden model input özelliklerini çıkarır.
 //! Model V1.3: 13 input özelliği
+//!
+//! **KRİTİK DÜZELTMEİ:**
+//! - Group-aware shift: Farklı simülasyonlar arası veri karışması YOK
+//! - Residual targets: Delta değerleri (next - current)
+//! - MODEL_ARCHITECTURE.md uyumlu
 
 use anyhow::{anyhow, Result};
 use polars::prelude::*;
@@ -26,14 +31,18 @@ pub const MODEL_INPUT_FEATURES: [&str; 13] = [
     "dt_s",
 ];
 
-/// Target features (next state prediction)
+/// Target features (RESIDUAL/DELTA prediction)
+/// 
+/// Model predicts CHANGES (deltas), not absolute values.
+/// This follows MODEL_ARCHITECTURE.md specification:
+/// y_t = [p_{t+1} - p_t, v_{t+1} - v_t]
 pub const MODEL_TARGET_FEATURES: [&str; 6] = [
-    "next_pos_x",
-    "next_pos_y",
-    "next_pos_z",
-    "next_vel_x",
-    "next_vel_y",
-    "next_vel_z",
+    "delta_pos_x",
+    "delta_pos_y",
+    "delta_pos_z",
+    "delta_vel_x",
+    "delta_vel_y",
+    "delta_vel_z",
 ];
 
 /// Feature extraction işlemlerini yönetir
@@ -57,50 +66,106 @@ impl FeatureExtractor {
         Ok(selected)
     }
 
-    /// Next state target'ları hesapla
+    /// Residual target'ları hesapla (GROUP-AWARE + FRAME CONTINUITY CHECK)
     ///
     /// Her simülasyon+object için sıralı frame'lerden
-    /// next_pos ve next_vel hesaplar.
+    /// delta_pos ve delta_vel hesaplar.
+    /// 
+    /// **KRİTİK DÜZELTMEİ (Stage 3.1):**
+    /// 1. Shift işlemi (simulation_id, object_id) grupları içinde yapılır
+    /// 2. Farklı simülasyonlar arası veri karışması OLMAZ
+    /// 3. Delta = next_value - current_value (residual learning)
+    /// 4. Her grubun son frame'i null olur (doğru davranış)
+    /// 5. **Frame continuity:** next_frame = current_frame + 1 kontrolü
+    ///
+    /// **ÖNCE (YANLIŞ):**
+    /// ```text
+    /// df.column("pos_x").shift(-1)  // Tüm DataFrame'e shift!
+    /// Sim A frame 119 → Sim B frame 0 ile eşleşir ❌
+    /// ```
+    ///
+    /// **ŞIMDI (DOĞRU):**
+    /// ```text
+    /// col("pos_x").shift(-1).over([sim_id, obj_id])  // Grup bazında!
+    /// Sim A frame 119 → null (doğru) ✅
+    /// Frame 0 → Frame 2 (Frame 1 eksik) → null (geçersiz) ✅
+    /// ```
     pub fn compute_targets(&self, df: &DataFrame) -> Result<DataFrame> {
-        let mut df = df.clone();
-
-        // Simulation ve object bazında grupla ve sırala
-        df = df.sort(
+        // Önce sırala (önemli: grup içi sıralama)
+        let df = df.sort(
             ["simulation_id", "object_id", "frame"],
             SortMultipleOptions::default(),
         )?;
 
-        // Next position ve velocity hesapla (shift -1)
-        let _grouped = df.group_by(["simulation_id", "object_id"])?;
-        
-        let next_pos_x = self.shift_within_group(&df, "pos_x", -1)?;
-        let next_pos_y = self.shift_within_group(&df, "pos_y", -1)?;
-        let next_pos_z = self.shift_within_group(&df, "pos_z", -1)?;
-        let next_vel_x = self.shift_within_group(&df, "vel_x", -1)?;
-        let next_vel_y = self.shift_within_group(&df, "vel_y", -1)?;
-        let next_vel_z = self.shift_within_group(&df, "vel_z", -1)?;
+        // LazyFrame ile group-aware shift + delta hesaplama + frame continuity
+        let result = df.clone().lazy()
+            .with_columns([
+                // Next state (shifted within groups)
+                col("pos_x")
+                    .shift(lit(-1))
+                    .over([col("simulation_id"), col("object_id")])?
+                    .alias("next_pos_x"),
+                col("pos_y")
+                    .shift(lit(-1))
+                    .over([col("simulation_id"), col("object_id")])?
+                    .alias("next_pos_y"),
+                col("pos_z")
+                    .shift(lit(-1))
+                    .over([col("simulation_id"), col("object_id")])?
+                    .alias("next_pos_z"),
+                col("vel_x")
+                    .shift(lit(-1))
+                    .over([col("simulation_id"), col("object_id")])?
+                    .alias("next_vel_x"),
+                col("vel_y")
+                    .shift(lit(-1))
+                    .over([col("simulation_id"), col("object_id")])?
+                    .alias("next_vel_y"),
+                col("vel_z")
+                    .shift(lit(-1))
+                    .over([col("simulation_id"), col("object_id")])?
+                    .alias("next_vel_z"),
+                // Next frame (for continuity check)
+                col("frame")
+                    .shift(lit(-1))
+                    .over([col("simulation_id"), col("object_id")])?
+                    .alias("next_frame"),
+            ])
+            .with_columns([
+                // Delta = next - current (residual learning)
+                (col("next_pos_x") - col("pos_x")).alias("delta_pos_x"),
+                (col("next_pos_y") - col("pos_y")).alias("delta_pos_y"),
+                (col("next_pos_z") - col("pos_z")).alias("delta_pos_z"),
+                (col("next_vel_x") - col("vel_x")).alias("delta_vel_x"),
+                (col("next_vel_y") - col("vel_y")).alias("delta_vel_y"),
+                (col("next_vel_z") - col("vel_z")).alias("delta_vel_z"),
+                // Frame continuity check: next_frame == current_frame + 1
+                (col("next_frame").eq(col("frame") + lit(1))).alias("frame_continuous"),
+            ])
+            .collect()?;
 
-        df.with_column(next_pos_x.with_name("next_pos_x".into()).into())?;
-        df.with_column(next_pos_y.with_name("next_pos_y".into()).into())?;
-        df.with_column(next_pos_z.with_name("next_pos_z".into()).into())?;
-        df.with_column(next_vel_x.with_name("next_vel_x".into()).into())?;
-        df.with_column(next_vel_y.with_name("next_vel_y".into()).into())?;
-        df.with_column(next_vel_z.with_name("next_vel_z".into()).into())?;
-
-        Ok(df)
+        Ok(result)
     }
 
-    /// Grup içinde shift işlemi (son frame'de null olur)
-    fn shift_within_group(&self, df: &DataFrame, column: &str, periods: i64) -> Result<Series> {
-        let col = df.column(column)?;
-        let series = col.as_materialized_series().shift(periods);
-        Ok(series)
-    }
-
-    /// Son frame'leri filtrele (next_* null olanlar)
+    /// Son frame'leri VE eksik frame'leri filtrele
+    ///
+    /// İki koşul:
+    /// 1. delta_pos_x null değil (son frame değil)
+    /// 2. frame_continuous = true (ardışık frame)
+    ///
+    /// **ÖRNEKİN:**
+    /// - Frame 0 → Frame 1: ✅ Geçerli transition
+    /// - Frame 1 → Frame 3: ❌ Frame 2 eksik, filtrelenir
+    /// - Frame 119 → null: ❌ Son frame, filtrelenir
     pub fn filter_valid_rows(&self, df: &DataFrame) -> Result<DataFrame> {
-        let next_pos_x = df.column("next_pos_x")?;
-        let mask = next_pos_x.is_not_null();
+        let delta_pos_x = df.column("delta_pos_x")?;
+        let frame_continuous = df.column("frame_continuous")?;
+        
+        // Hem delta null değil HEM frame ardışık
+        let delta_valid = delta_pos_x.is_not_null();
+        let frame_valid = frame_continuous.bool()?.clone();
+        
+        let mask = delta_valid & frame_valid;
         Ok(df.filter(&mask)?)
     }
 }
@@ -115,10 +180,10 @@ impl Default for FeatureExtractor {
 pub fn extract_features(df: &DataFrame) -> Result<(DataFrame, DataFrame)> {
     let extractor = FeatureExtractor::new();
     
-    // Next state hesapla
+    // Residual targets hesapla (group-aware)
     let df_with_targets = extractor.compute_targets(df)?;
     
-    // Son frame'leri filtrele (next_* null olanlar)
+    // Son frame'leri filtrele (delta_* null olanlar)
     let df_valid = extractor.filter_valid_rows(&df_with_targets)?;
     
     // Input ve target features'ı ayır
@@ -140,6 +205,15 @@ mod tests {
     #[test]
     fn test_model_target_features_count() {
         assert_eq!(MODEL_TARGET_FEATURES.len(), 6);
+    }
+
+    #[test]
+    fn test_target_features_are_deltas() {
+        // Residual learning: target'lar delta_ ile başlamalı
+        for feature in MODEL_TARGET_FEATURES.iter() {
+            assert!(feature.starts_with("delta_"), 
+                "Target feature '{}' should be a delta (residual)", feature);
+        }
     }
 
     #[test]
@@ -173,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn test_compute_targets_single_sim() -> Result<()> {
+    fn test_compute_targets_single_sim_produces_deltas() -> Result<()> {
         let df = df![
             "simulation_id" => &["sim-0001", "sim-0001", "sim-0001"],
             "object_id" => &["ball-1", "ball-1", "ball-1"],
@@ -181,23 +255,27 @@ mod tests {
             "pos_x" => &[0.0, 1.0, 2.0],
             "pos_y" => &[0.0, 0.0, 0.0],
             "pos_z" => &[2.0, 2.1, 2.2],
-            "vel_x" => &[0.0, 0.1, 0.2],
+            "vel_x" => &[0.1, 0.1, 0.1],
             "vel_y" => &[0.0, 0.0, 0.0],
-            "vel_z" => &[0.0, -0.1, -0.2],
+            "vel_z" => &[0.0, -0.05, -0.1],
         ]?;
 
         let extractor = FeatureExtractor::new();
         let result = extractor.compute_targets(&df)?;
 
-        assert!(result.column("next_pos_x").is_ok());
-        assert!(result.column("next_vel_z").is_ok());
+        // Delta kolonları var mı?
+        assert!(result.column("delta_pos_x").is_ok());
+        assert!(result.column("delta_vel_z").is_ok());
 
-        // Frame 0'ın next_pos_x'i frame 1'in pos_x'i olmalı
-        let next_pos_x = result.column("next_pos_x")?.f64()?;
-        assert!((next_pos_x.get(0).unwrap() - 1.0).abs() < 1e-6);
-        assert!((next_pos_x.get(1).unwrap() - 2.0).abs() < 1e-6);
-        // Frame 2 (son) null olmalı
-        assert!(next_pos_x.get(2).is_none());
+        // Frame 0: delta_pos_x = pos_x[1] - pos_x[0] = 1.0 - 0.0 = 1.0
+        let delta_pos_x = result.column("delta_pos_x")?.f64()?;
+        assert!((delta_pos_x.get(0).unwrap() - 1.0).abs() < 1e-6);
+        
+        // Frame 1: delta_pos_x = pos_x[2] - pos_x[1] = 2.0 - 1.0 = 1.0
+        assert!((delta_pos_x.get(1).unwrap() - 1.0).abs() < 1e-6);
+        
+        // Frame 2: Son frame, delta null olmalı
+        assert!(delta_pos_x.get(2).is_none());
 
         Ok(())
     }
@@ -208,13 +286,51 @@ mod tests {
             "simulation_id" => &["sim-0001", "sim-0001", "sim-0001"],
             "frame" => &[0i64, 1, 2],
             "pos_x" => &[0.0, 1.0, 2.0],
-            "next_pos_x" => &[Some(1.0), Some(2.0), None],
+            "delta_pos_x" => &[Some(1.0), Some(1.0), None],
+            "frame_continuous" => &[true, true, false],
         ]?;
 
         let extractor = FeatureExtractor::new();
         let filtered = extractor.filter_valid_rows(&df)?;
 
-        assert_eq!(filtered.height(), 2); // Son frame filtrelendi
+        // Son frame filtrelendi
+        assert_eq!(filtered.height(), 2);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_missing_frame_detection() -> Result<()> {
+        // Frame 0, 1, 3 (Frame 2 eksik!)
+        let df = df![
+            "simulation_id" => &["sim-0001", "sim-0001", "sim-0001"],
+            "object_id" => &["ball-1", "ball-1", "ball-1"],
+            "frame" => &[0i64, 1, 3],  // Frame 2 missing!
+            "pos_x" => &[0.0, 1.0, 3.0],
+            "pos_y" => &[0.0, 0.0, 0.0],
+            "pos_z" => &[2.0, 2.1, 2.3],
+            "vel_x" => &[0.1, 0.1, 0.1],
+            "vel_y" => &[0.0, 0.0, 0.0],
+            "vel_z" => &[0.0, -0.1, -0.3],
+            "grav_x" => &[0.0, 0.0, 0.0],
+            "grav_y" => &[0.0, 0.0, 0.0],
+            "grav_z" => &[-9.81, -9.81, -9.81],
+            "mass_kg" => &[1.0, 1.0, 1.0],
+            "friction" => &[0.0, 0.0, 0.0],
+            "restitution" => &[0.0, 0.0, 0.0],
+            "dt_s" => &[0.016666667, 0.016666667, 0.016666667],
+        ]?;
+
+        let (inputs, targets) = extract_features(&df)?;
+
+        // Frame 0 → 1: ✅ Geçerli (frame_continuous = true)
+        // Frame 1 → 3: ❌ Geçersiz (frame_continuous = false, Frame 2 eksik)
+        // Frame 3 → null: ❌ Son frame
+        
+        // Sadece 1 geçerli transition olmalı (Frame 0 → 1)
+        assert_eq!(inputs.height(), 1, 
+            "Expected 1 valid transition (0→1), got {}", inputs.height());
+        assert_eq!(targets.height(), 1);
 
         Ok(())
     }
@@ -248,16 +364,20 @@ mod tests {
 
         // Input: 13 kolon
         assert_eq!(inputs.width(), 13);
-        // Target: 6 kolon
+        // Target: 6 kolon (delta_*)
         assert_eq!(targets.width(), 6);
+
+        // Targets are deltas, not absolutes
+        assert!(targets.column("delta_pos_x").is_ok());
+        assert!(targets.column("next_pos_x").is_err());  // Old name shouldn't exist
 
         Ok(())
     }
 
     #[test]
-    #[ignore] // Polars 0.55 shift() group-aware değil, manual impl gerekli
     fn test_multi_object_no_leakage() -> Result<()> {
         // İki farklı obje, her biri 3 frame
+        // KRİTİK TEST: ball-1'in son frame'i ball-2'nin ilk frame'i ile eşleşMEMELİ
         let df = df![
             "simulation_id" => &["sim-0001", "sim-0001", "sim-0001", "sim-0001", "sim-0001", "sim-0001"],
             "object_id" => &["ball-1", "ball-1", "ball-1", "ball-2", "ball-2", "ball-2"],
@@ -284,11 +404,28 @@ mod tests {
         // Her objeden 2 valid frame (son frame'ler filtrelendi)
         assert_eq!(filtered.height(), 4);
 
-        // ball-1 frame 0'ın next_pos_x'i ball-2'den olmamalı
-        let next_pos_x = result.column("next_pos_x")?.f64()?;
-        let first_ball_next = next_pos_x.get(0).unwrap();
-        assert!((first_ball_next - 1.0).abs() < 1e-6); // ball-1'in ikinci frame'i
-        assert!((first_ball_next - 11.0).abs() > 0.1); // ball-2'den değil!
+        // KRİTİK KONTROL: ball-1 frame 0'ın delta_pos_x'i 
+        // ball-1 frame 1'in pos_x - frame 0'ın pos_x olmalı
+        // = 1.0 - 0.0 = 1.0
+        let delta_pos_x = result.column("delta_pos_x")?.f64()?;
+        let first_ball_delta = delta_pos_x.get(0).unwrap();
+        assert!((first_ball_delta - 1.0).abs() < 1e-6, 
+            "ball-1 frame 0 delta should be 1.0, got {}", first_ball_delta);
+        
+        // ball-1'in son frame'i (frame 2) ball-2'den ALMAMIŞ olmalı
+        // Eski bug: ball-1 frame 2'nin next = ball-2 frame 0 = 10.0
+        // delta = 10.0 - 2.0 = 8.0 (YANLIŞ!)
+        // Yeni: ball-1 frame 2'nin next = null
+        // delta = null (DOĞRU!)
+        let ball1_last_delta = delta_pos_x.get(2);
+        assert!(ball1_last_delta.is_none(), 
+            "ball-1 last frame delta should be null (no cross-object leak!)");
+
+        // ball-2 frame 0'ın delta_pos_x'i
+        // ball-2 frame 1 - frame 0 = 11.0 - 10.0 = 1.0
+        let ball2_first_delta = delta_pos_x.get(3).unwrap();
+        assert!((ball2_first_delta - 1.0).abs() < 1e-6, 
+            "ball-2 frame 0 delta should be 1.0, got {}", ball2_first_delta);
 
         Ok(())
     }

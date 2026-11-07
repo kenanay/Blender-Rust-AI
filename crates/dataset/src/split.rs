@@ -98,6 +98,11 @@ pub fn split_by_simulation(df: &DataFrame, ratio: SplitRatio, seed: u64) -> Resu
             sim_ids.push(val.to_string());
         }
     }
+    
+    // **KRİTİK DÜZELTMEİ (Stage 3.1):** Deterministik sıralama
+    // unique() çıktısı sıralı olmayabilir, bu yüzden sort() zorunlu
+    sim_ids.sort();
+    sim_ids.dedup();  // Garantili uniqueness
 
     if sim_ids.is_empty() {
         anyhow::bail!("DataFrame'de hiç simulation_id yok");
@@ -232,7 +237,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore] // Polars 0.55 unique() ordering değişti
     fn test_split_deterministic() -> Result<()> {
         let sim_ids = vec!["sim-0001", "sim-0002", "sim-0003"]
             .into_iter()
@@ -251,9 +255,12 @@ mod tests {
         let split2 = split_by_simulation(&df, ratio, 42)?;
 
         // Aynı seed ile aynı split'i üretmeli
-        assert_eq!(split1.train_sim_ids, split2.train_sim_ids);
-        assert_eq!(split1.val_sim_ids, split2.val_sim_ids);
-        assert_eq!(split1.test_sim_ids, split2.test_sim_ids);
+        assert_eq!(split1.train_sim_ids, split2.train_sim_ids, 
+            "Deterministic split failed: train sim_ids differ with same seed");
+        assert_eq!(split1.val_sim_ids, split2.val_sim_ids,
+            "Deterministic split failed: val sim_ids differ with same seed");
+        assert_eq!(split1.test_sim_ids, split2.test_sim_ids,
+            "Deterministic split failed: test sim_ids differ with same seed");
 
         Ok(())
     }
