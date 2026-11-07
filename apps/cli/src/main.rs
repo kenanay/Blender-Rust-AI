@@ -4,6 +4,8 @@ use std::env;
 use std::path::Path;
 use validation::validate_all;
 
+mod prepare;
+
 fn main() -> Result<()> {
     // Komut satırı argümanlarını al
     let args: Vec<String> = env::args().collect();
@@ -32,6 +34,12 @@ fn main() -> Result<()> {
             }
             stats_command(&args[2])
         }
+        "prepare" => {
+            prepare::prepare_smoke_data()
+        }
+        "smoke-test" => {
+            smoke_test_command()
+        }
         "help" | "--help" | "-h" => {
             print_usage();
             Ok(())
@@ -53,11 +61,15 @@ fn print_usage() {
     println!("KOMUTLAR:");
     println!("  validate <jsonl_dosyası>  JSONL dosyasını doğrular");
     println!("  stats <jsonl_dosyası>     JSONL dosyası istatistiklerini gösterir");
+    println!("  prepare                   Smoke test verilerini hazırlar (JSONL → Parquet)");
+    println!("  smoke-test                ML modelini smoke test ile eğitir");
     println!("  help                      Bu yardım mesajını gösterir");
     println!();
     println!("ÖRNEKLER:");
     println!("  physics-ai-cli validate /Volumes/KENANAY/physics-ai-data/raw/smoke.jsonl");
     println!("  physics-ai-cli stats /Volumes/KENANAY/physics-ai-data/raw/smoke.jsonl");
+    println!("  physics-ai-cli prepare");
+    println!("  physics-ai-cli smoke-test");
 }
 
 fn validate_command(path: &str) -> Result<()> {
@@ -127,6 +139,47 @@ fn stats_command(path: &str) -> Result<()> {
             println!("\n=== Son Kayıt ===");
             println!("{}", serde_json::to_string_pretty(last)?);
         }
+    }
+    
+    Ok(())
+}
+
+fn smoke_test_command() -> Result<()> {
+    use training::{run_smoke_test, TrainingConfig};
+    use burn::tensor::Device;
+    
+    println!("🔥 Starting ML Smoke Test\n");
+    
+    let train_path = "output/smoke_test/train_features.parquet";
+    let val_path = "output/smoke_test/val_features.parquet";
+    
+    if !Path::new(train_path).exists() {
+        anyhow::bail!("Training data not found: {}\n\nRun 'prepare' command first.", train_path);
+    }
+    if !Path::new(val_path).exists() {
+        anyhow::bail!("Validation data not found: {}\n\nRun 'prepare' command first.", val_path);
+    }
+    
+    // Use CPU with autodiff enabled
+    let device = Device::default().autodiff();
+    let config = TrainingConfig::smoke_test();
+    
+    let history = run_smoke_test(train_path, val_path, device, config)
+        .context("Smoke test failed")?;
+    
+    println!("\n=== Training History ===");
+    println!("Epochs completed: {}", history.len());
+    
+    if let (Some(first), Some(last)) = (history.first(), history.last()) {
+        println!("Initial train loss: {:.6}", first.train_loss);
+        println!("Final train loss:   {:.6}", last.train_loss);
+        
+        if let Some(val_loss) = last.val_loss {
+            println!("Final val loss:     {:.6}", val_loss);
+        }
+        
+        let improvement = (first.train_loss - last.train_loss) / first.train_loss * 100.0;
+        println!("Loss improvement:   {:.1}%", improvement);
     }
     
     Ok(())

@@ -81,6 +81,10 @@ impl PhysicsTrainer {
         
         let optimizer = self.optimizer.as_mut().expect("Optimizer not initialized. Call init_optimizer() first.");
         
+        // Move to autodiff device and require grad
+        let features = features.to_device(&self.model.devices()[0]).require_grad();
+        let targets = targets.to_device(&self.model.devices()[0]);
+        
         // Forward pass
         let predictions = self.model.forward(features);
         

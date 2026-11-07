@@ -5547,9 +5547,13 @@ name = "physics-ai-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "burn",
+ "dataset",
  "ingest",
+ "polars",
  "schema",
  "serde_json",
+ "training",
  "validation",
 ]
 

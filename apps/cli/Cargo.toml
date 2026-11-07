@@ -3,9 +3,17 @@ name = "physics-ai-cli"
 version.workspace = true
 edition.workspace = true
 
+[[bin]]
+name = "physics-ai-cli"
+path = "src/main.rs"
+
 [dependencies]
 schema = { path = "../../crates/schema" }
 ingest = { path = "../../crates/ingest" }
 validation = { path = "../../crates/validation" }
+dataset = { path = "../../crates/dataset" }
+training = { path = "../../crates/training" }
+burn = { version = "0.22", features = ["ndarray"] }
+polars = { version = "0.55", features = ["lazy", "parquet", "dtype-full"] }
 anyhow.workspace = true
 serde_json.workspace = true
