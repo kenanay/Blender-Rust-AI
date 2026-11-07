@@ -1,0 +1,20 @@
+[package]
+name = "model"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+# ML Framework
+burn = "0.22"
+
+# Serialization
+serde = { workspace = true }
+
+# Error handling
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+burn = { version = "0.22", features = ["ndarray"] }  # CPU backend for tests
