@@ -1,0 +1,12 @@
+[package]
+name = "ingest"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+schema = { path = "../schema" }
+serde_json.workspace = true
+anyhow.workspace = true
+
+[dev-dependencies]
+tempfile = "3.0"

@@ -1,0 +1,11 @@
+[package]
+name = "physics-ai-cli"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+schema = { path = "../../crates/schema" }
+ingest = { path = "../../crates/ingest" }
+validation = { path = "../../crates/validation" }
+anyhow.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,7 @@
+[package]
+name = "validation"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+schema = { path = "../schema" }

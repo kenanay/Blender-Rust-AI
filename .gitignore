@@ -1,0 +1,50 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Blender
+*.blend1
+*.blend2
+__pycache__/
+*.py[cod]
+*$py.class
+
+# VS Code
+.vscode/
+*.code-workspace
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Büyük veri dosyaları (SSD'de, repo dışında)
+# Not: Veri /Volumes/KENANAY/physics-ai-data altında
+*.jsonl
+*.parquet
+*.arrow
+*.ipc
+
+# Model artefaktları
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+
+# Geçici ve cache
+*.tmp
+*.cache
+/cache/
+.pytest_cache/
+.ruff_cache/
+
+# Log dosyaları
+*.log
+
+# IDE
+.idea/
+*.iml
+
+# Sistem
+Thumbs.db
