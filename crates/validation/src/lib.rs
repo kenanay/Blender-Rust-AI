@@ -1,6 +1,8 @@
 use schema::SimulationRecord;
 use std::collections::HashMap;
 
+pub mod collision_detection;
+
 /// Doğrulama hatası türleri
 #[derive(Debug, Clone)]
 pub enum ValidationError {
