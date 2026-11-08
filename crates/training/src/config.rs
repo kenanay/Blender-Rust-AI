@@ -75,4 +75,15 @@ impl TrainingConfig {
             weight_decay: 1e-3, // Stronger regularization
         }
     }
+    
+    /// Stage 6.3: Quick training for collision physics (20 epochs)
+    pub fn quick_collision() -> Self {
+        Self {
+            learning_rate: 1e-3,
+            batch_size: 16,
+            max_epochs: 20,
+            patience: 10,
+            weight_decay: 1e-4,
+        }
+    }
 }

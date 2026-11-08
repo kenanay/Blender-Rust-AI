@@ -95,6 +95,7 @@ impl ParquetConverter {
             .map(|r| match r.source {
                 schema::DataSource::Analytic => "analytic".to_string(),
                 schema::DataSource::BlenderSolver => "blender_solver".to_string(),
+                schema::DataSource::BlenderRigidbody => "blender_rigidbody".to_string(),
             })
             .collect();
 

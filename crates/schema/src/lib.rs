@@ -16,6 +16,7 @@ pub enum CoordinateSystem {
 pub enum DataSource {
     Analytic,
     BlenderSolver,
+    BlenderRigidbody,
 }
 
 /// Tek bir simülasyon zaman adımı kaydı
