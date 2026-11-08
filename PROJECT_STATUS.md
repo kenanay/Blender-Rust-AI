@@ -307,3 +307,70 @@ Detaylar: `docs/STAGE_3_COMPLETION.md`
 
 **Son Güncelleme:** 2026-11-08, Kenan AY
 
+
+
+---
+
+## 🚀 Current Status: Stage 5: Model Optimization (IN PROGRESS)
+
+**Date**: November 8, 2026  
+**Focus**: Reducing drift and improving accuracy through larger datasets and deeper architectures
+
+### Progress Tracker
+- ✅ **Stage 5.1**: Larger Dataset (100 simulations) - **COMPLETE**
+- ✅ **Stage 5.2**: ResNet Architecture - **COMPLETE**
+- ⏳ **Stage 5.3**: Training Enhancements - **NEXT**
+- ⏳ **Stage 5.4**: Multi-step Training - TODO
+- ⏳ **Stage 5.5**: Physics-informed Loss - TODO (Optional)
+- ⏳ **Stage 5.6**: Metal Backend - TODO (Optional)
+
+### Stage 5.1-5.2 Achievements
+
+**Dataset Expansion:**
+- 10 → 100 simulations (10x increase)
+- 1,200 → 12,000 total records
+- Train samples: 833 → 8,330 (10x increase)
+- Diverse initial conditions (position, velocity)
+- Deterministic random seed=42 for reproducibility
+
+**ResNet Architecture:**
+- New model: PhysicsResNet (76,486 parameters)
+- Skip connections for better gradient flow
+- Deeper network: 13→128→ResBlock×2→64→6
+- CLI command: `train-resnet`
+- Manifest field: `model_architecture` ("mlp" or "resnet")
+
+**Performance Improvements:**
+
+| Metric | Stage 4 (MLP, 10 sim) | Stage 5.1 (MLP, 100 sim) | Stage 5.2 (ResNet, 100 sim) | Improvement |
+|--------|----------------------|--------------------------|----------------------------|-------------|
+| **1-step Position RMSE** | 0.063m | 0.011m | **0.006m** | **10.5x** ✅ |
+| **Training Loss** | 0.000644 | 0.000136 | **0.000050** | **12.9x** ✅ |
+| **Position MAE** | - | 0.009m | **0.005m** | - |
+| **Velocity RMSE** | - | 0.012m/s | **0.006m/s** | - |
+
+**Goals Progress:**
+- 🎯 **1-step RMSE < 0.02m**: ✅ **ACHIEVED** (0.006m - exceeded by 3.3x!)
+- 🎯 **10-step drift < 3x**: ⏳ **PENDING** (rollout test needed)
+
+### Next Steps (Stage 5.3)
+1. Implement longer training: 500-1000 epochs
+2. Add learning rate scheduling (cosine decay)
+3. Test ResNet 10-step rollout (requires generic trainer support)
+4. Optimize early stopping parameters
+5. Batch size tuning experiments
+
+### Experiment Directories
+- **Stage 5.1**: `output/runs/stage5-1-larger-dataset/`
+- **Stage 5.2**: `output/runs/stage5-2-resnet/`
+
+### Technical Implementation
+- `crates/model/src/lib.rs`: PhysicsResNet + ResBlock
+- `crates/training/src/trainer_resnet.rs`: ResNet trainer
+- `crates/training/src/smoke_test_resnet.rs`: ResNet training loop
+- `apps/cli/src/main.rs`: train-resnet CLI command
+- `blender/generate_smoke.py`: 100 simulation generator
+
+---
+
+*Last Updated: November 8, 2026*

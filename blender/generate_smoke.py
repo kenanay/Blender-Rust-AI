@@ -70,13 +70,13 @@ def calculate_trajectory(p0, v0, g, t):
     return position, velocity
 
 
-def generate_simulations(output_dir, num_simulations=10, num_frames=120, run_id=None):
+def generate_simulations(output_dir, num_simulations=100, num_frames=120, run_id=None):
     """
     Analitik simülasyonlar oluştur ve JSONL olarak kaydet
     
     Args:
         output_dir: Çıktı klasörü
-        num_simulations: Simülasyon sayısı
+        num_simulations: Simülasyon sayısı (varsayılan: 100)
         num_frames: Her simülasyondaki frame sayısı
         run_id: Çalıştırma kimliği (None ise timestamp kullanılır)
     """
@@ -118,15 +118,28 @@ def generate_simulations(output_dir, num_simulations=10, num_frames=120, run_id=
     
     record_count = 0
     
+    # Deterministik random seed (reproducibility için)
+    import random
+    random.seed(42)
+    
     with output_file.open("w", encoding="utf-8") as out:
         for sim_idx in range(num_simulations):
-            # Her simülasyon için farklı başlangıç koşulları
-            p0 = (0.0, 0.0, 2.0 + sim_idx * 0.3)  # Z yüksekliği değişken
-            v0 = (0.1 * sim_idx, 0.0, 0.0)  # X yönünde artan hız
+            # Her simülasyon için farklı başlangıç koşulları (daha fazla varyasyon)
+            # Position: x,y,z varyasyonları
+            px = random.uniform(-1.0, 1.0)
+            py = random.uniform(-1.0, 1.0)
+            pz = random.uniform(2.0, 5.0)  # Yükseklik 2-5m arası
+            p0 = (px, py, pz)
+            
+            # Velocity: 3D hız vektörü
+            vx = random.uniform(-2.0, 2.0)
+            vy = random.uniform(-2.0, 2.0)
+            vz = random.uniform(-1.0, 1.0)
+            v0 = (vx, vy, vz)
             
             sim_id = f"sim-{sim_idx:04d}"
             
-            print(f"Simülasyon {sim_id}: p0={p0}, v0={v0}")
+            print(f"Simülasyon {sim_id}: p0=({px:.2f}, {py:.2f}, {pz:.2f}), v0=({vx:.2f}, {vy:.2f}, {vz:.2f})")
             
             for frame in range(num_frames):
                 t = frame * dt
@@ -242,13 +255,16 @@ def create_manifest(output_dir, run_id, data_file):
         "script": "generate_smoke.py",
         "data_file": str(data_file),
         "parameters": {
-            "num_simulations": 10,
+            "num_simulations": 100,
             "num_frames": 120,
             "fps": 60,
             "dt_s": 1.0 / 60.0,
             "gravity_m_s2": [0.0, 0.0, -9.81],
             "coordinate_system": "Z_UP",
-            "source": "analytic"
+            "source": "analytic",
+            "random_seed": 42,
+            "position_range": {"x": [-1.0, 1.0], "y": [-1.0, 1.0], "z": [2.0, 5.0]},
+            "velocity_range": {"vx": [-2.0, 2.0], "vy": [-2.0, 2.0], "vz": [-1.0, 1.0]}
         },
         "schema_version": "1.3.0"
     }

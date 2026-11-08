@@ -8,7 +8,9 @@ mod evaluation;
 mod metrics;
 mod rollout;
 mod smoke_test;
+mod smoke_test_resnet;
 mod trainer;
+mod trainer_resnet;
 
 pub use config::TrainingConfig;
 pub use data_loader::{create_batches, load_tensors_from_parquet};
@@ -22,7 +24,9 @@ pub use rollout::{
     RolloutScales,
 };
 pub use smoke_test::{run_smoke_test, save_training_history_to_csv};
+pub use smoke_test_resnet::run_smoke_test_resnet;
 pub use trainer::PhysicsTrainer;
+pub use trainer_resnet::PhysicsResNetTrainer;
 
 // Re-export burn types for convenience
 pub use burn::tensor::{Device, Tensor};
