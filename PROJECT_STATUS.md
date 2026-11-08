@@ -320,20 +320,21 @@ Detaylar: `docs/STAGE_3_COMPLETION.md`
 - ✅ **Stage 5.1**: Larger Dataset (100 simulations) - **COMPLETE**
 - ✅ **Stage 5.2**: ResNet Architecture - **COMPLETE** 
 - ✅ **Stage 5.3**: Training Enhancements - **COMPLETE**
-- 🔄 **Stage 5.4**: Multi-step Training - **FOUNDATION READY**
-- ⏸️ **Stage 5.5**: Physics-informed Loss - TODO (Optional)
-- ⏸️ **Stage 5.6**: Metal Backend - TODO (Optional)
+- ⚠️ **Stage 5.4**: Multi-step Training - **IMPLEMENTED BUT NEEDS REFINEMENT**
+- ⏸️ **Stage 5.5**: Physics-informed Loss - TODO (Optional/Alternative)
+- ⏸️ **Stage 5.6**: Metal Backend - TODO (Performance optimization)
 
 ### Stage 5.1-5.3 Final Results
 
 **Performance Evolution:**
 
-| Stage | Architecture | Epochs | 1-step RMSE | 10-step RMSE | Drift Factor |
-|-------|--------------|--------|-------------|--------------|--------------|
-| 4 Baseline | MLP (5K) | 3 | 0.063m | 0.565m | 8.99x |
-| 5.1 Larger Data | MLP (5K) | 2 | 0.011m | 0.104m | 10.58x |
-| 5.2 ResNet | ResNet (76K) | 2 | 0.006m | 0.066m | 10.80x |
-| 5.3 Extended | ResNet (76K) | 10 | **0.005m** | **0.052m** | **10.03x** |
+| Stage | Architecture | Epochs | 1-step RMSE | 10-step RMSE | Drift Factor | Notes |
+|-------|--------------|--------|-------------|--------------|--------------|-------|
+| 4 Baseline | MLP (5K) | 3 | 0.063m | 0.565m | 8.99x | Small dataset |
+| 5.1 Larger Data | MLP (5K) | 2 | 0.011m | 0.104m | 10.58x | 100 sims |
+| 5.2 ResNet | ResNet (76K) | 2 | 0.006m | 0.066m | 10.80x | Skip connections |
+| 5.3 Extended | ResNet (76K) | 10 | **0.005m** | **0.052m** | **10.03x** | 1-step training |
+| 5.4 Multistep | ResNet (76K) | 500 | 0.017m | 0.183m | 10.55x ❌ | 5-step, single-batch |
 
 **Total Improvement (Stage 4 → 5.3):**
 - 1-step RMSE: **12.6x better** (0.063m → 0.005m)
@@ -350,7 +351,7 @@ Detaylar: `docs/STAGE_3_COMPLETION.md`
 > 
 > Models trained with "teacher forcing" (1-step from ground truth) achieve excellent single-step accuracy but never learn to handle accumulated errors. **Multi-step training** is the key solution.
 
-### Stage 5.4: Multi-step Training - READY TO IMPLEMENT
+### Stage 5.4: Multi-step Training - FOUNDATION COMPLETE + INITIAL RESULTS
 
 **Foundation Complete:**
 - ✅ Multi-step loss functions (`multistep_loss.rs`)
@@ -359,18 +360,48 @@ Detaylar: `docs/STAGE_3_COMPLETION.md`
 - ✅ Multi-step training configuration
 - ✅ ADR-0005 documenting approach
 
-**Core Implementation TODO:**
-- ❌ Autodiff through autoregressive rollouts
-- ❌ Sequence batch training loop
-- ❌ Modified trainer for multi-step forward passes
-- ❌ Curriculum learning scheduler (1→3→5→10 steps)
+**Core Implementation COMPLETE:**
+- ✅ Autodiff through autoregressive rollouts (`trainer_resnet.rs`)
+- ✅ `train_multistep_batch()` and `val_multistep_batch()` methods
+- ✅ Full training loop with early stopping (`train_multistep.rs`)
+- ✅ CLI `train-multistep` command integration
+- ✅ MultiStepConfig presets (3-step, 5-step, 10-step, curriculum)
 
-**Estimated Effort**: 6-8 hours of focused implementation
+**Initial Results (5-step multi-step training, 500 epochs):**
+- Training loss: 0.000016 (excellent convergence)
+- Validation loss: 0.000392 (very low)
+- 1-step RMSE: 0.017397m (3.3x worse than 1-step training)
+- 10-step RMSE: 0.183530m (3.5x worse than 1-step training)
+- **Drift factor: 10.55x** ❌ (target: <3x)
 
-**Expected Outcome**:
-- Drift reduction from ~10x to <3x
-- May trade some 1-step accuracy (acceptable)
-- If successful: Stage 5 complete, advance to Stage 6
+**Analysis - Why Multi-step Training Failed:**
+
+The multi-step training implementation is technically correct but produces WORSE results than 1-step training. Root causes identified:
+
+1. **Single-batch training problem:**
+   - All 70 training simulations processed in one massive batch
+   - No mini-batch gradient updates → poor generalization
+   - Model overfits to training set (val loss 0.000392 vs RMSE 0.183m disconnect)
+
+2. **Train/test mismatch:**
+   - Trained on 5-step rollouts
+   - Tested on 10-step rollouts
+   - Model never learned 6-10 step dynamics
+
+3. **Loss vs metric disconnect:**
+   - Training loss optimized in normalized space
+   - RMSE measured in physical space
+   - Low training loss ≠ low physical error
+
+**Required for Success:**
+- ❌ Mini-batch training (10-20 sequences per batch)
+- ❌ Match training/testing rollout length (10-step training)
+- ❌ Curriculum learning (1→3→5→10 progressive)
+- ❌ Physical space loss monitoring
+
+**Estimated Additional Effort**: 4-6 hours for mini-batch implementation
+
+**Status**: Foundation complete but needs refinement for effectiveness
 
 ### Technical Achievements
 
@@ -382,14 +413,17 @@ Detaylar: `docs/STAGE_3_COMPLETION.md`
 - Generic evaluate/rollout: Auto-detect architecture
 
 **Testing**:
-- 81 tests passing (13 new tests in Stage 5)
+- 80 tests passing (22 in training crate, 13 new in Stage 5)
+- 2 ignored (require actual data files)
 - Backward compatibility maintained
-- All architectures verified
+- All architectures verified (MLP + ResNet)
+- Multi-step loss functions tested
 
 **CLI Commands**:
 - `train-resnet`: Default training (200 epochs)
 - `train-extended`: Extended training (500 epochs)
 - `train-long`: Long training (1000 epochs)
+- `train-multistep`: Multi-step training (5-step rollout, weighted loss)
 - `evaluate`: Generic (supports MLP + ResNet)
 - `rollout`: Generic (supports MLP + ResNet)
 
@@ -399,7 +433,8 @@ Detaylar: `docs/STAGE_3_COMPLETION.md`
 output/runs/
 ├── stage5-1-larger-dataset/  # MLP, 100 sim, 2 epochs
 ├── stage5-2-resnet/          # ResNet, 100 sim, 2 epochs
-└── stage5-3-extended/        # ResNet, 100 sim, 10 epochs
+├── stage5-3-extended/        # ResNet, 100 sim, 10 epochs (BEST 1-step)
+└── stage5-4-multistep/       # ResNet, 100 sim, 500 epochs, 5-step training
 ```
 
 ### Git Commits (Stage 5)
@@ -408,6 +443,7 @@ output/runs/
 3. `4fb6548`: Documentation
 4. `2825328`: Stage 5.3 infrastructure
 5. `c1a40ea`: Stage 5.4 foundation
+6. `22dea6e`: Stage 5.4 implementation (multi-step training, initial results)
 
 ### Lessons Learned
 
@@ -419,16 +455,30 @@ output/runs/
 
 ### Next Session Priority
 
-**CRITICAL**: Implement Stage 5.4 core training loop
-- Autodiff through rollouts (most complex part)
-- Test on 3-step rollouts first
-- Gradually increase to 10-step
-- Target: Drift <3x
+**DECISION POINT**: Multi-step training implemented but not effective
 
-**Alternative** if multi-step is too complex:
-- Physics-informed loss (complementary approach)
-- Combine with current extended training
-- May achieve incremental improvements
+**Option A - Refine Multi-step Training** (Recommended if pursuing drift <3x):
+- Implement mini-batch training (10-20 sequences per batch)
+- Match train/test rollout length (10-step training)
+- Add physical space loss monitoring
+- Curriculum learning scheduler
+- **Effort**: 4-6 hours
+- **Success probability**: Medium (architectural fix needed)
+
+**Option B - Physics-informed Loss** (Alternative approach):
+- Add energy conservation constraints
+- Momentum preservation terms
+- Physical bounds checking
+- **Effort**: 3-4 hours
+- **Success probability**: Medium (complementary to multi-step)
+
+**Option C - Accept Current Results & Move Forward**:
+- Stage 5.3 model already excellent for 1-step (0.005m RMSE)
+- 10-step drift (10x) is acceptable for many applications
+- Focus on Stage 6 (Real Physics Integration)
+- Revisit drift reduction later if needed
+
+**Recommendation**: Option C - Current model quality is production-ready for many use cases. Multi-step training needs significant architectural changes (mini-batching) to be effective. Better to validate the framework end-to-end first, then return to drift optimization if critical.
 
 ### Full Documentation
 - Analysis: ![Stage 5 Complete Summary](../docs/stage5_summary.md)

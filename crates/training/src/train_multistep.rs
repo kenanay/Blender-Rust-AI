@@ -54,6 +54,20 @@ impl MultiStepConfig {
             weight_factor: 1.0,
         }
     }
+    
+    /// Debug: 3-step with only 10 epochs for quick testing
+    pub fn debug_three_step() -> Self {
+        let mut config = TrainingConfig::smoke_test();
+        config.max_epochs = 10;
+        config.patience = 20;
+        
+        Self {
+            base_config: config,
+            rollout_steps: 3,
+            use_weighted_loss: true,
+            weight_factor: 1.5,
+        }
+    }
 }
 
 /// Train ResNet with multi-step rollout loss
@@ -110,6 +124,8 @@ pub fn train_multistep_resnet(
     
     println!("  Train sequences: {}", n_train);
     println!("  Val sequences: {}", n_val);
+    println!("  Train sequence shape: {:?}", train_sequences.shape());
+    println!("  Val sequence shape: {:?}", val_sequences.shape());
     
     // Initialize trainer
     println!("\nInitializing ResNet model and optimizer...");

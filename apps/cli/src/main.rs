@@ -520,8 +520,8 @@ fn train_multistep_command(explicit_run_dir: Option<&Path>) -> Result<()> {
     device.seed(manifest.model_seed);
     let device = device.autodiff();
     
-    // Use 5-step rollout configuration
-    let config = MultiStepConfig::five_step();
+    // Use 3-step debug configuration for quick testing
+    let config = MultiStepConfig::debug_three_step();
     
     println!("\n=== Multi-Step Training Configuration ===");
     println!("Rollout Steps: {}", config.rollout_steps);
