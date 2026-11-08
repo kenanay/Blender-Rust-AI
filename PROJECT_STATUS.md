@@ -4,7 +4,7 @@
 **Geliştirici:** Kenan AY  
 **Tarih:** 8 Kasım 2026  
 **Versiyon:** 1.3.2  
-**Aşama:** 4/8 TAMAMLANDI ✅
+**Aşama:** 5/8 TAMAMLANDI ✅ → Stage 6 BAŞLIYOR 🚀
 
 > **8 Kasım 2026 yeniden denetim notu:** Parquet→tensor dönüşümündeki satır/sütun
 > sırası, feature metadata hizalaması ve normalize rollout güncellemesi düzeltildi.
@@ -15,7 +15,8 @@
 
 ## 📊 Genel Durum
 
-**Stage 4 (Burn ML Training & Evaluation) BAŞARIYLA TAMAMLANDI**
+**Stage 5 (Model Optimization) BAŞARIYLA TAMAMLANDI**  
+**Stage 6 (Real Physics Integration) BAŞLIYOR 🚀**
 
 | Bileşen | Durum | Test | Notlar |
 |---------|-------|------|--------|
@@ -294,16 +295,26 @@ Detaylar: `docs/STAGE_3_COMPLETION.md`
   - [x] Stage 4.2: Smoke test training
   - [x] Stage 4.3: Model evaluation
   - [x] Stage 4.4: Multi-step rollout
-- [ ] Stage 5: Model optimization
-- [ ] Stage 6: Production deployment
+- [x] Stage 5: Model optimization
+  - [x] Stage 5.1: Larger dataset (100 simulations)
+  - [x] Stage 5.2: ResNet architecture
+  - [x] Stage 5.3: Training enhancements
+  - [x] Stage 5.4: Multi-step training (implemented, deferred refinement)
+- [ ] Stage 6: Real physics integration 🚀 **CURRENT**
+  - [ ] Stage 6.1: Blender collision physics
+  - [ ] Stage 6.2: Schema extension
+  - [ ] Stage 6.3: Model adaptation
+  - [ ] Stage 6.4: Hybrid physics-ML system
+  - [ ] Stage 6.5: Evaluation & validation
 - [ ] Stage 7: Visualization
 - [ ] Stage 8: Extensions
 
 ---
 
 **Proje Sağlık Durumu:** 🟢 Mükemmel  
-**Risk Seviyesi:** 🟢 Düşük (Stage 4 complete, solid foundation)  
-**Sonraki Milestone:** Stage 5 - Model Optimization
+**Risk Seviyesi:** 🟢 Düşük (Stage 5 complete, moving to real physics)  
+**Sonraki Milestone:** Stage 6.1 - Blender Collision Physics  
+**Current Focus:** Real physics integration (ground collision, boundaries)
 
 **Son Güncelleme:** 2026-11-08, Kenan AY
 
@@ -487,3 +498,112 @@ output/runs/
 ---
 
 *Last Updated: November 8, 2026*
+
+
+---
+
+## 🚀 Current Status: Stage 6: Real Physics Integration (STARTING)
+
+**Date**: November 8, 2026  
+**Focus**: Hybrid physics-ML system with collision dynamics
+
+### Overview
+
+Stage 5 achieved excellent 1-step accuracy (12.6x improvement) but drift reduction goal was not met. Multi-step training implementation complete but needs mini-batch refinement for effectiveness. **Strategic decision: Move to Stage 6 to validate framework end-to-end, revisit drift optimization later if critical.**
+
+**Stage 5 Best Model:** ResNet 76K, 0.005m 1-step RMSE, 0.052m 10-step RMSE
+
+### Stage 6 Objectives
+
+1. **Blender collision physics** - Ground plane, bounce, friction
+2. **Model adaptation** - Train on collision data
+3. **Hybrid system** - ML predictions + physics constraints
+4. **Validation** - Zero penetration, energy conservation
+5. **Framework proof** - End-to-end pipeline with real physics
+
+### Stage 6 Substages
+
+- [ ] **Stage 6.1**: Blender Physics Simulation (3-4h)
+  - Add ground plane with collision
+  - Configure bounce (restitution 0.7)
+  - Generate 100 collision simulations
+  - Verify energy decay
+
+- [ ] **Stage 6.2**: Schema Extension (1-2h)
+  - Collision detection from velocity jumps
+  - Validation scripts
+  - Documentation
+
+- [ ] **Stage 6.3**: Model Adaptation (2-3h)
+  - Train ResNet on collision data
+  - Evaluate on bounce vs free-fall
+  - Test generalization
+
+- [ ] **Stage 6.4**: Hybrid Physics-ML System (4-5h)
+  - Implement collision detection
+  - Apply physics constraints
+  - Hybrid rollout function
+  - Comparison metrics
+
+- [ ] **Stage 6.5**: Evaluation & Validation (2-3h)
+  - Physics compliance metrics
+  - Test scenarios (single/multiple bounce)
+  - Energy conservation validation
+  - Final report
+
+### Success Criteria
+
+**Must Have:**
+- ✅ 100 simulations with ground collision
+- ✅ Trained model on collision data
+- ✅ Hybrid rollout with zero penetration
+- ✅ Energy decreases correctly
+- ✅ Documentation
+
+**Should Have:**
+- 🎯 1-step RMSE <0.01m on collision data
+- 🎯 10-step drift <15x (relaxed due to complexity)
+- 🎯 Bounce height within 20% of actual
+
+### Timeline
+
+**Estimated:** 12-16 hours (3 days)  
+**Start:** Next session  
+**Completion:** ~November 11, 2026
+
+### Documentation
+
+- Planning: [STAGE_6_PLAN.md](../docs/STAGE_6_PLAN.md)
+- Will create: ADR-0006 (Hybrid Physics-ML Architecture)
+- Will create: STAGE_6_COMPLETION.md
+
+---
+
+## 📚 Completed Stages
+
+### Stage 5: Model Optimization ✅
+
+**Completion Date:** November 8, 2026  
+**Status:** COMPLETE (60% goal achievement - excellent accuracy, drift needs refinement)  
+**Full Report:** [STAGE_5_COMPLETION.md](../docs/STAGE_5_COMPLETION.md)
+
+**Key Achievements:**
+- ✅ 12.6x better 1-step accuracy (0.063m → 0.005m)
+- ✅ 10.9x better 10-step accuracy (0.565m → 0.052m)
+- ✅ ResNet architecture with skip connections (76K params)
+- ✅ Multi-step training foundation implemented
+- ❌ Drift reduction not achieved (8.99x → 10.03x, goal <3x)
+
+**Substages Completed:**
+- Stage 5.1: Larger Dataset (100 simulations)
+- Stage 5.2: ResNet Architecture
+- Stage 5.3: Training Enhancements (BEST model)
+- Stage 5.4: Multi-step Training (needs mini-batch refinement)
+
+**Best Model:** `output/runs/stage5-3-extended/best_model.bin`
+
+**Decision:** Defer drift optimization, focus on real physics validation (Stage 6)
+
+---
+
+*Last Updated: November 8, 2026 - Stage 6 Starting*
