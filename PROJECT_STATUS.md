@@ -6,6 +6,13 @@
 **Versiyon:** 1.3.2  
 **Aşama:** 4/8 TAMAMLANDI ✅
 
+> **8 Kasım 2026 yeniden denetim notu:** Parquet→tensor dönüşümündeki satır/sütun
+> sırası, feature metadata hizalaması ve normalize rollout güncellemesi düzeltildi.
+> Bu düzeltmeden önce üretilen model ve metrik dosyaları güvenilir değildir;
+> `prepare`, `smoke-test`, `evaluate` ve `rollout` komutları yeniden çalıştırılmalıdır.
+> Ek denetimle zorunlu kaynak doğrulama, izole deney dizini, SHA-256 manifesti,
+> sabit feature sözleşmesi, frame-gap segmentasyonu ve analitik baseline eklendi.
+
 ## 📊 Genel Durum
 
 **Stage 4 (Burn ML Training & Evaluation) BAŞARIYLA TAMAMLANDI**
@@ -14,30 +21,31 @@
 |---------|-------|------|--------|
 | Sistem Kurulumu | ✅ | - | macOS M2, Rust 1.99.1, Blender 5.2.2 |
 | SSD Veri Yapısı | ✅ | - | ExFAT format, CARGO_TARGET_DIR düzeltmesi |
-| Cargo Workspace | ✅ | ✅ | 53 test geçti |
+| Cargo Workspace | ✅ | ✅ | 64 test geçti, 2 ignored |
 | Schema Crate | ✅ | ✅ | 8 test |
-| Ingest Crate | ✅ | ✅ | 3 test |
-| Validation Crate | ✅ | ✅ | 8 test |
-| Dataset Crate | ✅ | ✅ | 24 test |
+| Ingest Crate | ✅ | ✅ | 4 test |
+| Validation Crate | ✅ | ✅ | 9 test; boş veri kümesi reddedilir |
+| Dataset Crate | ✅ | ✅ | 26 test |
 | **Model Crate** | ✅ | ✅ | **4 test** ← YENİ! |
-| **Training Crate** | ✅ | ✅ | **8 test** ← YENİ! |
-| CLI Uygulaması | ✅ | ✅ | validate, stats, prepare, smoke-test, evaluate, rollout |
+| **Training Crate** | ✅ | ✅ | **13 test (11 geçti, 2 ignored)** |
+| CLI Uygulaması | ✅ | ✅ | 2 test; validate, stats, prepare, smoke-test, evaluate, rollout |
 | Blender Script | ✅ | ✅ | Run ID + manifest sistemi |
 | Smoke Test | ✅ | ✅ | Uçtan uca başarılı |
 | **ML Pipeline** | ✅ | ✅ | **Training + Evaluation + Rollout** ← YENİ! |
 
 ## 🧪 Test Durumu
 
-**TOPLAM: 53 TEST PASSED, 2 IGNORED**
+**TOPLAM: 64 TEST PASSED, 2 IGNORED**
 
 | Modül | Test Sayısı | Durum | Notlar |
 |-------|------------|--------|---------|
 | schema | 8 | ✅ Hepsi geçti | - |
-| ingest | 3 | ✅ Hepsi geçti | - |
-| validation | 8 | ✅ Hepsi geçti | - |
-| dataset | 24 | ✅ Hepsi geçti | - |
+| ingest | 4 | ✅ Hepsi geçti | Boş veri istatistiği dahil |
+| validation | 9 | ✅ Hepsi geçti | Boş veri reddi dahil |
+| dataset | 26 | ✅ Hepsi geçti | Metadata hizalaması ve stats JSON dahil |
 | **model** | 4 | ✅ Hepsi geçti | PhysicsMLP (13→64→64→6) ← YENİ! |
-| **training** | 8 | ⚠️ 6 passed, 2 ignored | Trainer, smoke test, evaluation, rollout ← YENİ! |
+| **training** | 13 | ⚠️ 11 passed, 2 ignored | Tensor sırası, baseline ve rollout sürekliliği dahil |
+| **CLI** | 2 | ✅ Hepsi geçti | Zorunlu validation ve hash değişikliği reddi |
 
 **Ignored Testler:**
 1. `data_loader::test_load_from_actual_parquet` - Gerçek veri dosyası gerektirir
@@ -61,7 +69,7 @@
 - SSD bağlı ve veri dizinleri oluşturuldu
 
 ### Stage 1: Cargo Workspace ✅
-- 4 crate oluşturuldu (schema, ingest, validation, dataset)
+- 6 crate oluşturuldu (schema, ingest, validation, dataset, model, training)
 - 1 binary (apps/cli)
 - 17+22=39 test yazıldı
 
@@ -115,35 +123,35 @@ Train: 833, Val: 238, Test: 119
 - **No backend generic** (Burn 0.22 API)
 
 #### Stage 4.2: Smoke Test Training ✅
-- **200 epochs** training on 10 simulations
-- **Loss improvement**: 0.009616 → 0.007015 (27.0%)
-- **Best val loss**: 0.006818 (epoch 190)
-- **AdamW optimizer** (lr=0.001, weight_decay=1e-4)
-- **Early stopping** (patience=10)
-- **Batch size**: 32
+- **8 Kasım 2026 temiz yeniden koşu:** 10 simülasyon / 1.200 kayıt
+- Başarı eşiğine **3 epoch** içinde ulaşıldı
+- **Loss improvement**: 0.004889 → 0.000644 (%86,8)
+- **Best val loss**: 0.000513
+- **AdamW optimizer** (lr=0.001, weight_decay=0)
+- **Batch size**: 16, model seed: 42
 
 #### Stage 4.3: Model Evaluation ✅
 - **Train/Val/Test** metrics computation
 - **Physics metrics**: Position/Velocity RMSE separate
-- **Model persistence**: Burnpack format (.bpk)
+- **Model persistence**: Burnpack model dosyası
 - **CSV export** for analysis
-- **Test Results**:
-  - Train RMSE: 0.0817 (8.2 cm position, 8.2 cm/s velocity)
-  - Val RMSE: 0.0824 (8.2 cm, 8.3 cm/s)
-  - **Test RMSE: 0.0835** (8.4 cm, 8.3 cm/s)
-  - **Generalization gap: 2.2%** (excellent!)
+- **8 Kasım 2026 yeniden denetim sonuçları**:
+  - Train position RMSE: **0.030316 m**
+  - Validation position RMSE: **0.022816 m**
+  - Test position RMSE: **0.056320 m**
+  - Analitik sabit ivme baseline test RMSE: **sayısal olarak 0**
 
 #### Stage 4.4: Multi-Step Rollout ✅
 - **Autoregressive prediction**: Model uses own predictions
-- **10/30/60 step** rollouts tested
+- **10-step** rollout temiz ve manifestli deneyde yeniden test edildi
 - **Error accumulation** measured per timestep
-- **Rollout Results**:
-  - **1-step**: 0.097m RMSE (baseline)
-  - **10-step**: 0.704m RMSE (7.23x drift) ⚠️
-  - **30-step**: 1.717m RMSE (17.64x drift) ❌
-  - **60-step**: 4.859m RMSE (49.94x drift) ❌
+- **8 Kasım 2026 yeniden denetim sonucu**:
+  - **1-step**: 0.062855 m position RMSE
+  - **10-step**: 0.565225 m position RMSE
+  - **Drift**: 8.99x ❌
 
-**Key Finding**: Model excellent for 1-step but drifts significantly in long rollouts
+**Temel bulgu:** Öğrenilen model analitik baseline'ın gerisinde ve 10 adımda
+belirgin biçimde sürükleniyor; model optimizasyonu Aşama 5'in ana konusudur.
 
 ## 📐 Model Architecture (ADR-0003)
 
@@ -203,28 +211,26 @@ Detaylar: `docs/STAGE_3_COMPLETION.md`
 ├── Cargo.toml (workspace)
 ├── crates/
 │   ├── schema/      (8 tests ✅)
-│   ├── ingest/      (3 tests ✅)
-│   ├── validation/  (8 tests ✅)
-│   ├── dataset/     (24 tests ✅)
+│   ├── ingest/      (4 tests ✅)
+│   ├── validation/  (9 tests ✅)
+│   ├── dataset/     (26 tests ✅)
 │   ├── model/       (4 tests ✅)   ← YENİ!
-│   └── training/    (8 tests, 6✅ 2⚠️)  ← YENİ!
+│   └── training/    (13 tests, 11✅ 2⚠️)
 ├── apps/cli/
 ├── blender/
 │   └── generate_smoke.py
 ├── scripts/
 │   └── smoke_test.sh
 ├── output/
-│   └── smoke_test/  ← YENİ! (train/val/test parquet, model, metrics)
+│   └── runs/<run_id>/  (manifest, train/validation/test, model, metrics)
 └── docs/
     ├── STAGE_3_COMPLETION.md
-    ├── STAGE_4_1_COMPLETION.md  ← YENİ!
-    ├── STAGE_4_3_COMPLETION.md  ← YENİ!
-    ├── STAGE_4_4_COMPLETION.md  ← YENİ!
     ├── MODEL_ARCHITECTURE.md
     ├── adr/
     │   ├── 0001-*.md
     │   ├── 0002-*.md
-    │   └── 0003-*.md
+    │   ├── 0003-*.md
+    │   └── 0004-reproducible-experiment-artifacts.md
     └── mathematics/
 ```
 
@@ -241,8 +247,6 @@ Detaylar: `docs/STAGE_3_COMPLETION.md`
 - [ ] Multi-step training (curriculum learning)
 - [ ] Physics-informed loss functions
 
-**Beklenen Süre:** 3-5 gün
-
 ## 📊 Metrikler
 
 ### Kod İstatistikleri
@@ -252,17 +256,16 @@ Detaylar: `docs/STAGE_3_COMPLETION.md`
 - **Dokümantasyon:** ~3000 satır
 
 ### Performans
-- **cargo test:** ~0.5 saniye (53 test)
+- **cargo test:** 64 test geçti, 2 veri-bağımlı test ignored
 - **Blender generate:** ~3 saniye (1200 kayıt)
 - **CLI validate:** <1 saniye (1200 kayıt)
-- **ML Training:** ~15 saniye (200 epochs, 833 samples)
-- **Rollout 60-step:** ~3 saniye (1 sequence)
+- **ML Training:** başarı eşiğine 3 epoch içinde ulaştı (833 samples)
+- **Rollout 10-step:** 1 sequence üzerinde doğrulandı
 
 ## 🔒 Bilinen Sınırlamalar
 
-1. **Multi-step error accumulation:** 
-   - Model drifts significantly after 10+ steps
-   - 60-step: 50x error accumulation
+1. **Multi-step error accumulation:**
+   - Düzeltilmiş pipeline ile 10-adım drift: **8.99x**
    - **Çözüm:** Multi-step training, physics constraints
 
 2. **Small training set:**

@@ -3,6 +3,9 @@
 use crate::PhysicsTrainer;
 use anyhow::{Context, Result};
 use burn::tensor::Tensor;
+use dataset::{
+    denormalize_features, NormalizationStats, MODEL_INPUT_FEATURES, MODEL_TARGET_FEATURES,
+};
 use polars::prelude::*;
 use std::path::Path;
 
@@ -38,10 +41,7 @@ impl std::fmt::Display for EvaluationMetrics {
 
 impl EvaluationMetrics {
     /// Compute metrics from predictions and targets
-    pub fn from_tensors(
-        predictions: Tensor<2>,
-        targets: Tensor<2>,
-    ) -> Self {
+    pub fn from_tensors(predictions: Tensor<2>, targets: Tensor<2>) -> Self {
         let num_samples = predictions.shape().dims::<2>()[0];
 
         // Overall metrics
@@ -88,36 +88,96 @@ pub fn evaluate_model(
     EvaluationMetrics::from_tensors(predictions, targets)
 }
 
+/// Evaluate the exact constant-acceleration physics used by the analytic generator.
+pub fn evaluate_analytic_baseline_from_parquet(
+    path: impl AsRef<Path>,
+    stats: &NormalizationStats,
+) -> Result<EvaluationMetrics> {
+    let df = ParquetReader::new(std::fs::File::open(path.as_ref())?)
+        .finish()
+        .map_err(|error| anyhow::anyhow!("Polars error: {error}"))?;
+    if df.height() == 0 {
+        anyhow::bail!("Cannot evaluate analytic baseline on an empty dataset");
+    }
+
+    let normalized = df.select(MODEL_INPUT_FEATURES)?;
+    let physical = denormalize_features(&normalized, stats, &MODEL_INPUT_FEATURES)?;
+    let targets = df.select(MODEL_TARGET_FEATURES)?;
+
+    let value = |frame: &DataFrame, name: &str, row: usize| -> Result<f64> {
+        frame
+            .column(name)?
+            .f64()?
+            .get(row)
+            .ok_or_else(|| anyhow::anyhow!("Null value in '{name}' at row {row}"))
+    };
+
+    let mut squared_sum = 0.0_f64;
+    let mut absolute_sum = 0.0_f64;
+    let mut position_squared_sum = 0.0_f64;
+    let mut velocity_squared_sum = 0.0_f64;
+
+    for row in 0..df.height() {
+        let dt = value(&physical, "dt_s", row)?;
+        let velocity = [
+            value(&physical, "vel_x", row)?,
+            value(&physical, "vel_y", row)?,
+            value(&physical, "vel_z", row)?,
+        ];
+        let gravity = [
+            value(&physical, "grav_x", row)?,
+            value(&physical, "grav_y", row)?,
+            value(&physical, "grav_z", row)?,
+        ];
+
+        let predictions = [
+            velocity[0] * dt + 0.5 * gravity[0] * dt * dt,
+            velocity[1] * dt + 0.5 * gravity[1] * dt * dt,
+            velocity[2] * dt + 0.5 * gravity[2] * dt * dt,
+            gravity[0] * dt,
+            gravity[1] * dt,
+            gravity[2] * dt,
+        ];
+
+        for (index, target_name) in MODEL_TARGET_FEATURES.iter().enumerate() {
+            let error = predictions[index] - value(&targets, target_name, row)?;
+            let squared = error * error;
+            squared_sum += squared;
+            absolute_sum += error.abs();
+            if index < 3 {
+                position_squared_sum += squared;
+            } else {
+                velocity_squared_sum += squared;
+            }
+        }
+    }
+
+    let samples = df.height() as f64;
+    let mse = squared_sum / (samples * 6.0);
+    Ok(EvaluationMetrics {
+        mse: mse as f32,
+        rmse: mse.sqrt() as f32,
+        mae: (absolute_sum / (samples * 6.0)) as f32,
+        position_rmse: (position_squared_sum / (samples * 3.0)).sqrt() as f32,
+        velocity_rmse: (velocity_squared_sum / (samples * 3.0)).sqrt() as f32,
+        num_samples: df.height(),
+    })
+}
+
 /// Load features and targets from parquet file
 ///
 /// Returns (features, targets) as DataFrames
-pub fn load_dataframes_from_parquet(
-    path: impl AsRef<Path>,
-) -> Result<(DataFrame, DataFrame)> {
+pub fn load_dataframes_from_parquet(path: impl AsRef<Path>) -> Result<(DataFrame, DataFrame)> {
     let df = ParquetReader::new(std::fs::File::open(path.as_ref())?)
         .finish()
         .map_err(|e| anyhow::anyhow!("Polars error: {}", e))?;
 
-    // Feature columns: x, y, z, vx, vy, vz, mass, restitution, friction_static,
-    //                  friction_dynamic, air_density, gravity_z, time_delta
-    let feature_cols = vec![
-        "x", "y", "z", "vx", "vy", "vz", "mass",
-        "restitution", "friction_static", "friction_dynamic",
-        "air_density", "gravity_z", "time_delta",
-    ];
-
-    // Target columns: delta_x, delta_y, delta_z, delta_vx, delta_vy, delta_vz
-    let target_cols = vec![
-        "delta_x", "delta_y", "delta_z",
-        "delta_vx", "delta_vy", "delta_vz",
-    ];
-
     let features = df
-        .select(feature_cols)
+        .select(MODEL_INPUT_FEATURES)
         .map_err(|e| anyhow::anyhow!("Feature selection error: {}", e))?;
 
     let targets = df
-        .select(target_cols)
+        .select(MODEL_TARGET_FEATURES)
         .map_err(|e| anyhow::anyhow!("Target selection error: {}", e))?;
 
     Ok((features, targets))
@@ -140,8 +200,8 @@ pub fn save_metrics_to_csv(
     }
     .map_err(|e| anyhow::anyhow!("DataFrame creation error: {}", e))?;
 
-    let mut file = std::fs::File::create(output_path.as_ref())
-        .context("Failed to create metrics CSV")?;
+    let mut file =
+        std::fs::File::create(output_path.as_ref()).context("Failed to create metrics CSV")?;
 
     CsvWriter::new(&mut file)
         .finish(&mut df.clone())
@@ -162,7 +222,9 @@ pub fn save_predictions_to_parquet(
     let num_samples = shape[0];
 
     // Extract predictions as flat vector
-    let pred_data = predictions_tensor.to_data().try_to_vec::<f32>()
+    let pred_data = predictions_tensor
+        .to_data()
+        .try_to_vec::<f32>()
         .map_err(|e| anyhow::anyhow!("Failed to convert predictions to vec: {:?}", e))?;
 
     // Split into columns
@@ -174,7 +236,7 @@ pub fn save_predictions_to_parquet(
     let mut pred_vz = Vec::with_capacity(num_samples);
 
     for i in 0..num_samples {
-        pred_x.push(pred_data[i * 6 + 0] as f64);
+        pred_x.push(pred_data[i * 6] as f64);
         pred_y.push(pred_data[i * 6 + 1] as f64);
         pred_z.push(pred_data[i * 6 + 2] as f64);
         pred_vx.push(pred_data[i * 6 + 3] as f64);
@@ -214,22 +276,27 @@ pub fn save_predictions_to_parquet(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use burn::tensor::Device;
 
     #[test]
     fn test_evaluation_metrics() {
         use burn::tensor::Device;
-        
+
         let device = Device::default();
 
         // Create sample predictions and targets
         let predictions = Tensor::<2>::from_floats(
-            [[1.0, 2.0, 3.0, 0.1, 0.2, 0.3], [1.1, 2.1, 3.1, 0.15, 0.25, 0.35]],
+            [
+                [1.0, 2.0, 3.0, 0.1, 0.2, 0.3],
+                [1.1, 2.1, 3.1, 0.15, 0.25, 0.35],
+            ],
             &device,
         );
 
         let targets = Tensor::<2>::from_floats(
-            [[1.0, 2.0, 3.0, 0.1, 0.2, 0.3], [1.0, 2.0, 3.0, 0.1, 0.2, 0.3]],
+            [
+                [1.0, 2.0, 3.0, 0.1, 0.2, 0.3],
+                [1.0, 2.0, 3.0, 0.1, 0.2, 0.3],
+            ],
             &device,
         );
 
@@ -244,13 +311,10 @@ mod tests {
     #[test]
     fn test_perfect_prediction_metrics() {
         use burn::tensor::Device;
-        
+
         let device = Device::default();
 
-        let predictions = Tensor::<2>::from_floats(
-            [[1.0, 2.0, 3.0, 0.1, 0.2, 0.3]],
-            &device,
-        );
+        let predictions = Tensor::<2>::from_floats([[1.0, 2.0, 3.0, 0.1, 0.2, 0.3]], &device);
 
         let targets = predictions.clone();
 
@@ -261,5 +325,33 @@ mod tests {
         assert!(metrics.mae < 1e-6);
         assert!(metrics.position_rmse < 1e-6);
         assert!(metrics.velocity_rmse < 1e-6);
+    }
+
+    #[test]
+    fn test_analytic_baseline_matches_constant_acceleration() -> Result<()> {
+        let dt = 0.1_f64;
+        let gravity = -9.81_f64;
+        let mut df = df! {
+            "pos_x" => [0.0], "pos_y" => [0.0], "pos_z" => [2.0],
+            "vel_x" => [2.0], "vel_y" => [0.0], "vel_z" => [1.0],
+            "grav_x" => [0.0], "grav_y" => [0.0], "grav_z" => [gravity],
+            "mass_kg" => [1.0], "friction" => [0.0], "restitution" => [0.0],
+            "dt_s" => [dt],
+            "delta_pos_x" => [2.0 * dt],
+            "delta_pos_y" => [0.0],
+            "delta_pos_z" => [dt + 0.5 * gravity * dt * dt],
+            "delta_vel_x" => [0.0], "delta_vel_y" => [0.0],
+            "delta_vel_z" => [gravity * dt],
+        }?;
+        let mut stats = NormalizationStats::new();
+        for feature in MODEL_INPUT_FEATURES {
+            stats.add_stat(feature, 0.0, 1.0);
+        }
+        let file = tempfile::NamedTempFile::new()?;
+        ParquetWriter::new(file.reopen()?).finish(&mut df)?;
+
+        let metrics = evaluate_analytic_baseline_from_parquet(file.path(), &stats)?;
+        assert!(metrics.rmse < 1e-6, "baseline RMSE: {}", metrics.rmse);
+        Ok(())
     }
 }

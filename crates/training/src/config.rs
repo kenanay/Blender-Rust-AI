@@ -5,16 +5,16 @@
 pub struct TrainingConfig {
     /// Learning rate for AdamW optimizer
     pub learning_rate: f64,
-    
+
     /// Batch size for training
     pub batch_size: usize,
-    
+
     /// Maximum number of epochs
     pub max_epochs: usize,
-    
+
     /// Early stopping patience (epochs without improvement)
     pub patience: usize,
-    
+
     /// Weight decay for AdamW
     pub weight_decay: f64,
 }

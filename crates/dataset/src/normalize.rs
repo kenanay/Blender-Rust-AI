@@ -7,6 +7,7 @@ use anyhow::{anyhow, Result};
 use polars::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::path::Path;
 
 /// Feature normalization istatistikleri
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,6 +37,19 @@ impl NormalizationStats {
     pub fn has_all_features(&self, features: &[&str]) -> bool {
         features.iter().all(|f| self.stats.contains_key(*f))
     }
+
+    /// İstatistikleri tekrar üretilebilir rollout/evaluation için JSON'a kaydet.
+    pub fn save_json(&self, path: impl AsRef<Path>) -> Result<()> {
+        let file = std::fs::File::create(path.as_ref())?;
+        serde_json::to_writer_pretty(file, self)?;
+        Ok(())
+    }
+
+    /// Daha önce train split'inden hesaplanmış istatistikleri yükle.
+    pub fn load_json(path: impl AsRef<Path>) -> Result<Self> {
+        let file = std::fs::File::open(path.as_ref())?;
+        Ok(serde_json::from_reader(file)?)
+    }
 }
 
 impl Default for NormalizationStats {
@@ -55,7 +69,7 @@ pub fn compute_statistics(df: &DataFrame, features: &[&str]) -> Result<Normaliza
         let col = df
             .column(feature)
             .map_err(|e| anyhow!("Feature kolonu bulunamadı {}: {}", feature, e))?;
-        
+
         let series = col.as_materialized_series();
 
         let mean = series
@@ -93,7 +107,7 @@ pub fn normalize_features(
         let col = df
             .column(feature)
             .map_err(|e| anyhow!("Feature kolonu bulunamadı {}: {}", feature, e))?;
-        
+
         let series = col.as_materialized_series();
 
         // (x - mean) / std
@@ -123,7 +137,7 @@ pub fn denormalize_features(
         let col = df
             .column(feature)
             .map_err(|e| anyhow!("Feature kolonu bulunamadı {}: {}", feature, e))?;
-        
+
         let series = col.as_materialized_series();
 
         // x * std + mean
@@ -162,6 +176,18 @@ mod tests {
     }
 
     #[test]
+    fn test_stats_json_round_trip() -> Result<()> {
+        let mut stats = NormalizationStats::new();
+        stats.add_stat("pos_x", 1.5, 0.25);
+        let file = tempfile::NamedTempFile::new()?;
+        stats.save_json(file.path())?;
+
+        let loaded = NormalizationStats::load_json(file.path())?;
+        assert_eq!(loaded.get_stat("pos_x"), Some((1.5, 0.25)));
+        Ok(())
+    }
+
+    #[test]
     fn test_compute_statistics() -> Result<()> {
         let df = df![
             "pos_x" => &[0.0, 1.0, 2.0, 3.0, 4.0],
@@ -194,11 +220,19 @@ mod tests {
         let normalized = normalize_features(&df, &stats, &["pos_x", "pos_y"])?;
 
         // Normalized mean should be ~0
-        let norm_mean = normalized.column("pos_x")?.as_materialized_series().mean().unwrap();
+        let norm_mean = normalized
+            .column("pos_x")?
+            .as_materialized_series()
+            .mean()
+            .unwrap();
         assert!(norm_mean.abs() < 1e-10);
 
         // Normalized std should be ~1
-        let norm_std = normalized.column("pos_x")?.as_materialized_series().std(1).unwrap();
+        let norm_std = normalized
+            .column("pos_x")?
+            .as_materialized_series()
+            .std(1)
+            .unwrap();
         assert!((norm_std - 1.0).abs() < 1e-6);
 
         Ok(())
@@ -235,12 +269,12 @@ mod tests {
 
         let stats = compute_statistics(&df, &["constant"])?;
         let (mean, std) = stats.get_stat("constant").unwrap();
-        
+
         assert!((mean - 5.0).abs() < 1e-6);
         assert!((std - 1.0).abs() < 1e-6); // fallback to 1.0
 
         let normalized = normalize_features(&df, &stats, &["constant"])?;
-        
+
         // (5 - 5) / 1 = 0
         let vals = normalized.column("constant")?.f64()?;
         for i in 0..5 {

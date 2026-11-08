@@ -45,16 +45,19 @@ if [ ! -d "$DATA_ROOT" ]; then
     exit 1
 fi
 
-# Proje kök dizini
-PROJECT_ROOT="/Volumes/KENANAY/Blender-Rust-AI"
+# Proje kök dizini (script konumundan taşınabilir biçimde çöz)
+PROJECT_ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd)
 
-echo "${GREEN}[1/5] Rust testleri çalıştırılıyor...${NC}"
+# ExFAT üzerinde Cargo linker/hard-link sorunlarını önle.
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/Library/Caches/Blender-Rust-AI/target}"
+
+echo "${GREEN}[1/6] Rust testleri çalıştırılıyor...${NC}"
 cd "$PROJECT_ROOT"
 cargo test --workspace --quiet
 echo "${GREEN}      ✅ Tüm Rust testleri geçti${NC}"
 echo
 
-echo "${GREEN}[2/5] Blender simülasyonu üretiliyor...${NC}"
+echo "${GREEN}[2/6] Blender simülasyonu üretiliyor...${NC}"
 BLENDER_OUTPUT=$(/Applications/Blender.app/Contents/MacOS/Blender \
     --background \
     --python "$PROJECT_ROOT/blender/generate_smoke.py" \
@@ -89,21 +92,27 @@ fi
 echo "${BLUE}Doğrulanacak dosya:${NC} $JSONL_FILE"
 echo
 
-echo "${GREEN}[3/5] JSONL dosyası doğrulanıyor...${NC}"
+echo "${GREEN}[3/6] JSONL dosyası doğrulanıyor...${NC}"
 cargo run --quiet --bin physics-ai-cli -- validate "$JSONL_FILE"
 echo
 
-echo "${GREEN}[4/5] İstatistikler hesaplanıyor...${NC}"
-cargo run --quiet --bin physics-ai-cli -- stats "$JSONL_FILE" | head -15
+echo "${GREEN}[4/6] İstatistikler hesaplanıyor...${NC}"
+cargo run --quiet --bin physics-ai-cli -- stats "$JSONL_FILE"
 echo
 
-echo "${GREEN}[5/5] Dosya bilgileri:${NC}"
+RUN_DIR="$PROJECT_ROOT/output/runs/$RUN_ID"
+echo "${GREEN}[5/6] Deney verileri hazırlanıyor...${NC}"
+cargo run --quiet --bin physics-ai-cli -- prepare "$JSONL_FILE" "$RUN_DIR"
+echo
+
+echo "${GREEN}[6/6] Dosya bilgileri:${NC}"
 RECORD_COUNT=$(wc -l < "$JSONL_FILE")
 FILE_SIZE=$(du -h "$JSONL_FILE" | cut -f1)
 echo "      Satır sayısı: $RECORD_COUNT"
 echo "      Dosya boyutu: $FILE_SIZE"
 echo "      Dosya yolu:   $JSONL_FILE"
 echo "      Run ID:       $RUN_ID"
+echo "      Deney dizini: $RUN_DIR"
 
 # Manifest dosyasını kontrol et
 MANIFEST_FILE="$DATA_ROOT/raw/smoke-v1/manifest_${RUN_ID}.json"
@@ -127,13 +136,13 @@ echo "${GREEN}✅ Smoke test başarıyla tamamlandı!${NC}"
 echo "${BLUE}============================================================${NC}"
 echo
 echo "${BLUE}Test Özeti:${NC}"
-echo "  • Rust testleri: 17/17 geçti"
+echo "  • Rust workspace testleri geçti"
 echo "  • Yeni veri: $RECORD_COUNT kayıt"
 echo "  • Doğrulama: 0 hata"
 echo "  • Run ID: $RUN_ID"
+echo "  • Manifestli deney: $RUN_DIR"
 echo
 echo "${YELLOW}Sonraki adımlar:${NC}"
-echo "  • Polars/Parquet entegrasyonu (Aşama 3)"
-echo "  • Model eğitimi (Aşama 4)"
-echo "  • Değerlendirme ve görselleştirme (Aşama 5-7)"
+echo "  • Eğit: cargo run --bin physics-ai-cli -- smoke-test \"$RUN_DIR\""
+echo "  • Değerlendir: cargo run --bin physics-ai-cli -- evaluate \"$RUN_DIR/best_model.bin\""
 echo

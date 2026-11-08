@@ -86,23 +86,23 @@ pub fn split_by_simulation(df: &DataFrame, ratio: SplitRatio, seed: u64) -> Resu
         .select([col("simulation_id")])
         .unique(None, UniqueKeepStrategy::First)
         .collect()?;
-    
+
     let sim_str_chunked = unique_ids
         .column("simulation_id")?
         .as_materialized_series()
         .str()?;
-    
+
     let mut sim_ids = Vec::new();
     for idx in 0..sim_str_chunked.len() {
         if let Some(val) = sim_str_chunked.get(idx) {
             sim_ids.push(val.to_string());
         }
     }
-    
+
     // **KRİTİK DÜZELTMEİ (Stage 3.1):** Deterministik sıralama
     // unique() çıktısı sıralı olmayabilir, bu yüzden sort() zorunlu
     sim_ids.sort();
-    sim_ids.dedup();  // Garantili uniqueness
+    sim_ids.dedup(); // Garantili uniqueness
 
     if sim_ids.is_empty() {
         anyhow::bail!("DataFrame'de hiç simulation_id yok");
@@ -140,7 +140,7 @@ pub fn split_by_simulation(df: &DataFrame, ratio: SplitRatio, seed: u64) -> Resu
 
 fn filter_by_sim_ids(df: &DataFrame, sim_ids: &[String]) -> Result<DataFrame> {
     let sim_id_set: HashSet<&str> = sim_ids.iter().map(|s| s.as_str()).collect();
-    
+
     let sim_col = df
         .column("simulation_id")
         .map_err(|e| anyhow!("simulation_id kolonu bulunamadı: {}", e))?
@@ -155,7 +155,7 @@ fn filter_by_sim_ids(df: &DataFrame, sim_ids: &[String]) -> Result<DataFrame> {
             mask_values.push(false);
         }
     }
-    
+
     let mask = BooleanChunked::from_slice("mask".into(), &mask_values);
 
     Ok(df.filter(&mask)?)
@@ -240,7 +240,7 @@ mod tests {
     fn test_split_deterministic() -> Result<()> {
         let sim_ids = vec!["sim-0001", "sim-0002", "sim-0003"]
             .into_iter()
-            .flat_map(|id| std::iter::repeat(id).take(10))
+            .flat_map(|id| std::iter::repeat_n(id, 10))
             .map(String::from)
             .collect::<Vec<_>>();
         let frames = (0..30).map(|i| i as i64 % 10).collect::<Vec<_>>();
@@ -255,12 +255,18 @@ mod tests {
         let split2 = split_by_simulation(&df, ratio, 42)?;
 
         // Aynı seed ile aynı split'i üretmeli
-        assert_eq!(split1.train_sim_ids, split2.train_sim_ids, 
-            "Deterministic split failed: train sim_ids differ with same seed");
-        assert_eq!(split1.val_sim_ids, split2.val_sim_ids,
-            "Deterministic split failed: val sim_ids differ with same seed");
-        assert_eq!(split1.test_sim_ids, split2.test_sim_ids,
-            "Deterministic split failed: test sim_ids differ with same seed");
+        assert_eq!(
+            split1.train_sim_ids, split2.train_sim_ids,
+            "Deterministic split failed: train sim_ids differ with same seed"
+        );
+        assert_eq!(
+            split1.val_sim_ids, split2.val_sim_ids,
+            "Deterministic split failed: val sim_ids differ with same seed"
+        );
+        assert_eq!(
+            split1.test_sim_ids, split2.test_sim_ids,
+            "Deterministic split failed: test sim_ids differ with same seed"
+        );
 
         Ok(())
     }
@@ -269,7 +275,7 @@ mod tests {
     fn test_no_data_leakage() -> Result<()> {
         // 10 simülasyon, her biri 5 frame
         let sim_ids = (0..10)
-            .flat_map(|sim| std::iter::repeat(format!("sim-{:04}", sim)).take(5))
+            .flat_map(|sim| std::iter::repeat_n(format!("sim-{:04}", sim), 5))
             .collect::<Vec<_>>();
         let frames = (0..50).map(|i| i as i64 % 5).collect::<Vec<_>>();
 

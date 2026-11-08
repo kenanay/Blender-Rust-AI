@@ -12,11 +12,16 @@
 //! - Parquet metadata ve sürüm bilgisi
 
 mod convert;
-mod split;
 mod features;
 mod normalize;
+mod split;
 
 pub use convert::{jsonl_to_parquet, ParquetConverter};
+pub use features::{
+    extract_features, extract_features_with_metadata, FeatureExtractor, MODEL_INPUT_FEATURES,
+    MODEL_TARGET_FEATURES,
+};
+pub use normalize::{
+    compute_statistics, denormalize_features, normalize_features, NormalizationStats,
+};
 pub use split::{split_by_simulation, DataSplit, SplitRatio};
-pub use features::{extract_features, FeatureExtractor, MODEL_INPUT_FEATURES};
-pub use normalize::{compute_statistics, normalize_features, NormalizationStats};

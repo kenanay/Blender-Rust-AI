@@ -1,4 +1,4 @@
-# Blender-Rust-AI Research Framework V1.3
+# Blender-Rust-AI Research Framework V1.3.2
 
 Blender simülasyonları ile fizik tabanlı yapay zeka araştırma çerçevesi. Mac mini M2 üzerinde geliştirme için optimize edilmiş, ancak taşınabilir mimari.
 
@@ -11,8 +11,10 @@ Blender fizik simülasyonlarından veri üret → Rust ile doğrula ve işle →
 - ✅ **Blender Entegrasyonu**: Python scriptleri ile otomatik simülasyon üretimi
 - ✅ **Rust Veri İşleme**: Tip güvenli, performanslı veri doğrulama ve işleme
 - ✅ **Serde JSONL**: Esnek ve insan okunabilir veri formatı
-- ⏳ **Polars/Parquet**: Yüksek performanslı veri analizi (Aşama 3)
-- ⏳ **Burn ML**: Rust tabanlı derin öğrenme (Aşama 4)
+- ✅ **Polars/Parquet**: Yüksek performanslı veri hazırlama ve bölme (Aşama 3)
+- ✅ **Burn ML**: Rust tabanlı eğitim, değerlendirme ve rollout (Aşama 4)
+- ✅ **Deney İzlenebilirliği**: İzole run dizini, manifest, SHA-256, seed ve split kimlikleri
+- ✅ **Fizik Referansı**: Analitik sabit ivme baseline metriği
 - ⏳ **Fiziksel Doğrulama**: Enerji/momentum korunumu kontrolleri
 
 ## 🚀 Hızlı Başlangıç
@@ -70,6 +72,7 @@ Bu script:
 2. Blender ile 10 analitik simülasyon üretir (1200 kayıt)
 3. JSONL verilerini doğrular
 4. Temel istatistikleri hesaplar
+5. Doğrulanmış veriyi yeni ve izole bir deney dizinine hazırlar
 
 Beklenen çıktı: ✅ Tüm adımlar başarılı
 
@@ -81,7 +84,10 @@ Blender-Rust-AI/
 ├── crates/
 │   ├── schema/             # Veri şema ve tipler (SimulationRecord)
 │   ├── ingest/             # JSONL okuma, parse (JsonlReader)
-│   └── validation/         # Fiziksel doğrulama (validate_all)
+│   ├── validation/         # Fiziksel doğrulama (validate_all)
+│   ├── dataset/            # Parquet, split, feature ve normalizasyon
+│   ├── model/              # Burn PhysicsMLP modeli
+│   └── training/           # Eğitim, değerlendirme ve rollout
 ├── apps/
 │   └── cli/                # Komut satırı uygulaması
 ├── blender/
@@ -110,6 +116,23 @@ cargo run --bin physics-ai-cli -- validate <jsonl_dosyası>
 ```bash
 cargo run --bin physics-ai-cli -- stats <jsonl_dosyası>
 ```
+
+**Veri hazırlama, eğitim ve değerlendirme:**
+```bash
+RUN_DIR=output/runs/deney_001
+cargo run --bin physics-ai-cli -- prepare <jsonl_dosyası> "$RUN_DIR"
+cargo run --bin physics-ai-cli -- smoke-test "$RUN_DIR"
+cargo run --bin physics-ai-cli -- evaluate "$RUN_DIR/best_model.bin"
+cargo run --bin physics-ai-cli -- rollout "$RUN_DIR/best_model.bin" 30
+```
+
+`prepare` yolu verilmezse sırasıyla `SMOKE_JSONL`, `RUN_ID` ve `DATA_ROOT`
+altındaki en yeni `smoke_*.jsonl` dosyasını kullanır.
+
+Her `prepare` çağrısı boş bir deney dizini ister. `manifest.json`; kaynak veri ve
+artefakt SHA-256 değerlerini, sabit feature/target sırasını, split/model seed'lerini
+Git commit/dirty durumunu ve split simülasyon kimliklerini kaydeder. Eğitim, değerlendirme ve rollout
+manifest dışındaki veya sonradan değişmiş dosyaları kullanmayı reddeder.
 
 ### Blender Simülasyon Üretimi
 
@@ -174,11 +197,11 @@ cargo test -- --nocapture
 - [x] **Aşama 0**: Sistem kontrolü ve kurulum
 - [x] **Aşama 1**: Cargo workspace + schema/ingest/validation
 - [x] **Aşama 2**: Blender 10 analitik simülasyon (1200 JSONL)
-- [ ] **Aşama 3**: Polars/Parquet, veri bölme ve normalizasyon
-- [ ] **Aşama 4**: Burn CPU ile küçük MLP eğitimi
-- [ ] **Aşama 5**: Analitik ve Blender solver referansı, rollout
+- [x] **Aşama 3**: Polars/Parquet, veri bölme ve normalizasyon
+- [x] **Aşama 4**: Burn CPU ile küçük MLP eğitimi, değerlendirme ve rollout
+- [ ] **Aşama 5**: Model optimizasyonu ve Blender solver referansı
 - [ ] **Aşama 6**: CPU/Metal karşılaştırması, performans ölçümü
-- [ ] **Aşama 7**: Blender görselleştirme, rapor/manifest
+- [ ] **Aşama 7**: Blender görselleştirme ve rapor paketleme (deney manifesti tamamlandı)
 - [ ] **Aşama 8**: Genişletmeler (renk, şekil, görüntü, çoklu nesne)
 
 ## 📝 Dokümantasyon
@@ -194,11 +217,6 @@ cargo test -- --nocapture
 2. Yeni özellikler için testler ekle
 3. Mimari kararlar için ADR oluştur
 4. `cargo fmt` ve `cargo clippy` çalıştır
-
-## 👨‍💻 Geliştirici
-
-**Kenan AY**  
-Blender-Rust-AI Research Framework
 
 ## 👨‍💻 Geliştirici
 
@@ -220,5 +238,6 @@ MIT
 
 **Not:** Bu proje araştırma amaçlıdır. Üretim kullanımı için ek güvenlik ve doğrulama kontrolleri gerekebilir.
 
-**Son Güncelleme:** 7 Kasım 2026  
-**Versiyon:** 1.3.0
+**Son Güncelleme:** 8 Kasım 2026
+
+**Versiyon:** 1.3.2

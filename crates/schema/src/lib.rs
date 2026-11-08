@@ -23,43 +23,43 @@ pub enum DataSource {
 pub struct SimulationRecord {
     /// Şema versiyonu (1.3.0)
     pub schema_version: String,
-    
+
     /// Simülasyon kimliği (örn: "sim-0001")
     pub simulation_id: String,
-    
+
     /// Nesne kimliği (örn: "ball-1")
     pub object_id: String,
-    
+
     /// Kare numarası (0, 1, 2, ...)
     pub frame: u32,
-    
+
     /// Zaman (saniye)
     pub time_s: f64,
-    
+
     /// Zaman adımı (saniye)
     pub dt_s: f64,
-    
+
     /// Konum vektörü [x, y, z] metre cinsinden
     pub position_m: [f64; 3],
-    
+
     /// Hız vektörü [vx, vy, vz] m/s cinsinden
     pub velocity_m_s: [f64; 3],
-    
+
     /// Yerçekimi vektörü [gx, gy, gz] m/s² cinsinden
     pub gravity_m_s2: [f64; 3],
-    
+
     /// Kütle (kg)
     pub mass_kg: f64,
-    
+
     /// Sürtünme katsayısı
     pub friction: f64,
-    
+
     /// Esneklik katsayısı (0.0 - 1.0)
     pub restitution: f64,
-    
+
     /// Koordinat sistemi
     pub coordinate_system: CoordinateSystem,
-    
+
     /// Veri kaynağı
     pub source: DataSource,
 }
@@ -74,31 +74,31 @@ impl SimulationRecord {
                 self.schema_version, SCHEMA_VERSION
             ));
         }
-        
+
         // Kimlikler boş olmamalı
         if self.simulation_id.is_empty() {
             return Err("simulation_id boş olamaz".to_string());
         }
-        
+
         if self.object_id.is_empty() {
             return Err("object_id boş olamaz".to_string());
         }
-        
+
         // Zaman adımı pozitif olmalı
         if self.dt_s <= 0.0 {
             return Err(format!("dt_s pozitif olmalı, değer: {}", self.dt_s));
         }
-        
+
         // Kütle pozitif olmalı
         if self.mass_kg <= 0.0 {
             return Err(format!("mass_kg pozitif olmalı, değer: {}", self.mass_kg));
         }
-        
+
         // Sürtünme negatif olamaz
         if self.friction < 0.0 {
             return Err(format!("friction negatif olamaz, değer: {}", self.friction));
         }
-        
+
         // Esneklik 0-1 arasında olmalı
         if !(0.0..=1.0).contains(&self.restitution) {
             return Err(format!(
@@ -106,53 +106,53 @@ impl SimulationRecord {
                 self.restitution
             ));
         }
-        
+
         // Tüm sayılar sonlu olmalı
         self.validate_finite_values()?;
-        
+
         Ok(())
     }
-    
+
     /// Tüm sayısal değerlerin sonlu olduğunu kontrol eder
     fn validate_finite_values(&self) -> Result<(), String> {
         if !self.time_s.is_finite() {
             return Err(format!("time_s sonlu olmalı: {}", self.time_s));
         }
-        
+
         if !self.dt_s.is_finite() {
             return Err(format!("dt_s sonlu olmalı: {}", self.dt_s));
         }
-        
+
         if !self.mass_kg.is_finite() {
             return Err(format!("mass_kg sonlu olmalı: {}", self.mass_kg));
         }
-        
+
         if !self.friction.is_finite() {
             return Err(format!("friction sonlu olmalı: {}", self.friction));
         }
-        
+
         if !self.restitution.is_finite() {
             return Err(format!("restitution sonlu olmalı: {}", self.restitution));
         }
-        
+
         for (i, &val) in self.position_m.iter().enumerate() {
             if !val.is_finite() {
                 return Err(format!("position_m[{}] sonlu olmalı: {}", i, val));
             }
         }
-        
+
         for (i, &val) in self.velocity_m_s.iter().enumerate() {
             if !val.is_finite() {
                 return Err(format!("velocity_m_s[{}] sonlu olmalı: {}", i, val));
             }
         }
-        
+
         for (i, &val) in self.gravity_m_s2.iter().enumerate() {
             if !val.is_finite() {
                 return Err(format!("gravity_m_s2[{}] sonlu olmalı: {}", i, val));
             }
         }
-        
+
         Ok(())
     }
 }
@@ -233,7 +233,7 @@ mod tests {
         let record = create_valid_record();
         let json = serde_json::to_string(&record).unwrap();
         let deserialized: SimulationRecord = serde_json::from_str(&json).unwrap();
-        
+
         assert_eq!(record.simulation_id, deserialized.simulation_id);
         assert_eq!(record.frame, deserialized.frame);
         assert_eq!(record.mass_kg, deserialized.mass_kg);

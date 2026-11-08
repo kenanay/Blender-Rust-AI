@@ -30,3 +30,4 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 burn = { version = "0.22", features = ["ndarray", "autodiff"] }  # CPU backend + autodiff for tests
+tempfile = "3.27.0"

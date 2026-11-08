@@ -6,13 +6,14 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use burn::tensor::Device;
+use polars::prelude::*;
 use std::path::Path;
 
 /// Run smoke test training
 ///
 /// # Arguments
-/// - `train_path`: Path to train_features.parquet
-/// - `val_path`: Path to val_features.parquet
+/// - `train_path`: Path to the experiment's `train.parquet`
+/// - `val_path`: Path to the experiment's `validation.parquet`
 /// - `device`: Device to train on
 /// - `config`: Training configuration
 /// - `model_save_path`: Optional path to save the best model
@@ -38,10 +39,10 @@ pub fn run_smoke_test(
 
     // Load data
     println!("Loading data...");
-    let (train_features, train_targets) = load_tensors_from_parquet(&train_path, &device)
-        .context("Failed to load training data")?;
-    let (val_features, val_targets) = load_tensors_from_parquet(&val_path, &device)
-        .context("Failed to load validation data")?;
+    let (train_features, train_targets) =
+        load_tensors_from_parquet(&train_path, &device).context("Failed to load training data")?;
+    let (val_features, val_targets) =
+        load_tensors_from_parquet(&val_path, &device).context("Failed to load validation data")?;
 
     let train_samples = train_features.shape().dims::<2>()[0];
     let val_samples = val_features.shape().dims::<2>()[0];
@@ -63,7 +64,11 @@ pub fn run_smoke_test(
 
     for epoch in 1..=config.max_epochs {
         // Training phase
-        let train_batches = create_batches(train_features.clone(), train_targets.clone(), config.batch_size);
+        let train_batches = create_batches(
+            train_features.clone(),
+            train_targets.clone(),
+            config.batch_size,
+        );
         let mut train_loss_sum = 0.0;
 
         for (features_batch, targets_batch) in train_batches {
@@ -71,10 +76,12 @@ pub fn run_smoke_test(
             train_loss_sum += loss;
         }
 
-        let train_loss = train_loss_sum / ((train_samples as f32) / (config.batch_size as f32)).ceil();
+        let train_loss =
+            train_loss_sum / ((train_samples as f32) / (config.batch_size as f32)).ceil();
 
         // Validation phase
-        let val_batches = create_batches(val_features.clone(), val_targets.clone(), config.batch_size);
+        let val_batches =
+            create_batches(val_features.clone(), val_targets.clone(), config.batch_size);
         let mut val_loss_sum = 0.0;
 
         for (features_batch, targets_batch) in val_batches {
@@ -91,7 +98,8 @@ pub fn run_smoke_test(
         // Save best model
         if is_best {
             if let Some(ref save_path) = model_save_path {
-                trainer.save_model(save_path)
+                trainer
+                    .save_model(save_path)
                     .context("Failed to save model")?;
             }
         }
@@ -137,6 +145,30 @@ pub fn run_smoke_test(
     Ok(history)
 }
 
+/// Persist per-epoch training and validation losses for experiment traceability.
+pub fn save_training_history_to_csv(
+    history: &[TrainingMetrics],
+    output_path: impl AsRef<Path>,
+) -> Result<()> {
+    if history.is_empty() {
+        anyhow::bail!("Cannot save an empty training history");
+    }
+
+    let mut dataframe = df! {
+        "epoch" => history.iter().map(|metrics| metrics.epoch as i64).collect::<Vec<_>>(),
+        "train_loss" => history.iter().map(|metrics| metrics.train_loss as f64).collect::<Vec<_>>(),
+        "validation_loss" => history.iter().map(|metrics| metrics.val_loss.map(|value| value as f64)).collect::<Vec<_>>(),
+    }
+    .map_err(|error| anyhow::anyhow!("Training history DataFrame error: {error}"))?;
+
+    let mut file = std::fs::File::create(output_path.as_ref())
+        .context("Failed to create training history CSV")?;
+    CsvWriter::new(&mut file)
+        .finish(&mut dataframe)
+        .map_err(|error| anyhow::anyhow!("Training history CSV write error: {error}"))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,19 +177,25 @@ mod tests {
     #[test]
     #[ignore] // Only run when smoke test data exists
     fn test_smoke_test_run() {
-        let train_path = "output/smoke_test/train_features.parquet";
-        let val_path = "output/smoke_test/val_features.parquet";
+        let Some(run_dir) = std::env::var_os("RUN_DIR").map(std::path::PathBuf::from) else {
+            println!("Skipping: RUN_DIR is not set");
+            return;
+        };
+        let train_path = run_dir.join("train.parquet");
+        let val_path = run_dir.join("validation.parquet");
 
         // Check if files exist
-        if !fs::metadata(train_path).is_ok() || !fs::metadata(val_path).is_ok() {
+        if !fs::metadata(&train_path).is_ok() || !fs::metadata(&val_path).is_ok() {
             println!("Skipping: Smoke test data not found");
             return;
         }
 
         let device = Device::default();
+        device.seed(42);
+        let device = device.autodiff();
         let config = TrainingConfig::smoke_test();
 
-        let result = run_smoke_test(train_path, val_path, device, config, None::<&str>);
+        let result = run_smoke_test(&train_path, &val_path, device, config, None::<&str>);
         assert!(result.is_ok(), "Smoke test failed: {:?}", result.err());
 
         let history = result.unwrap();

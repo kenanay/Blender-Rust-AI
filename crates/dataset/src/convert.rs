@@ -59,7 +59,8 @@ impl ParquetConverter {
 
     fn records_to_dataframe(&self, records: &[SimulationRecord]) -> Result<DataFrame> {
         // Vektörleri column-wise organize et
-        let schema_versions: Vec<String> = records.iter().map(|r| r.schema_version.clone()).collect();
+        let schema_versions: Vec<String> =
+            records.iter().map(|r| r.schema_version.clone()).collect();
         let simulation_ids: Vec<String> = records.iter().map(|r| r.simulation_id.clone()).collect();
         let object_ids: Vec<String> = records.iter().map(|r| r.object_id.clone()).collect();
         let frames: Vec<i64> = records.iter().map(|r| r.frame as i64).collect();
@@ -83,13 +84,19 @@ impl ParquetConverter {
         let frictions: Vec<f64> = records.iter().map(|r| r.friction).collect();
         let restitutions: Vec<f64> = records.iter().map(|r| r.restitution).collect();
 
-        let coord_systems: Vec<String> = records.iter().map(|r| match r.coordinate_system {
-            schema::CoordinateSystem::ZUp => "Z_UP".to_string(),
-        }).collect();
-        let sources: Vec<String> = records.iter().map(|r| match r.source {
-            schema::DataSource::Analytic => "analytic".to_string(),
-            schema::DataSource::BlenderSolver => "blender_solver".to_string(),
-        }).collect();
+        let coord_systems: Vec<String> = records
+            .iter()
+            .map(|r| match r.coordinate_system {
+                schema::CoordinateSystem::ZUp => "Z_UP".to_string(),
+            })
+            .collect();
+        let sources: Vec<String> = records
+            .iter()
+            .map(|r| match r.source {
+                schema::DataSource::Analytic => "analytic".to_string(),
+                schema::DataSource::BlenderSolver => "blender_solver".to_string(),
+            })
+            .collect();
 
         // DataFrame oluştur
         let df = df![
@@ -209,7 +216,11 @@ mod tests {
         assert_eq!(df.width(), 20);
 
         // Kolon isimlerini kontrol et
-        let columns: Vec<String> = df.get_column_names().iter().map(|s| s.to_string()).collect();
+        let columns: Vec<String> = df
+            .get_column_names()
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         assert!(columns.contains(&"simulation_id".to_string()));
         assert!(columns.contains(&"pos_x".to_string()));
         assert!(columns.contains(&"vel_z".to_string()));

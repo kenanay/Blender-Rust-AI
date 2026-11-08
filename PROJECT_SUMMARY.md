@@ -1,5 +1,8 @@
 # Blender-Rust-AI V1.3.1 - Proje Özeti
 
+> **Arşiv notu:** Bu belge 7 Kasım 2026 tarihli Aşama 2.1 anlık görüntüsüdür.
+> Güncel durum ve yeniden denetim sonuçları için `PROJECT_STATUS.md` dosyasına bakın.
+
 **Geliştirici:** Kenan AY  
 **Platform:** Mac mini M2 (Apple Silicon)  
 **Tarih:** 7 Kasım 2026  

@@ -32,7 +32,7 @@ pub const MODEL_INPUT_FEATURES: [&str; 13] = [
 ];
 
 /// Target features (RESIDUAL/DELTA prediction)
-/// 
+///
 /// Model predicts CHANGES (deltas), not absolute values.
 /// This follows MODEL_ARCHITECTURE.md specification:
 /// y_t = [p_{t+1} - p_t, v_{t+1} - v_t]
@@ -70,7 +70,7 @@ impl FeatureExtractor {
     ///
     /// Her simülasyon+object için sıralı frame'lerden
     /// delta_pos ve delta_vel hesaplar.
-    /// 
+    ///
     /// **KRİTİK DÜZELTMEİ (Stage 3.1):**
     /// 1. Shift işlemi (simulation_id, object_id) grupları içinde yapılır
     /// 2. Farklı simülasyonlar arası veri karışması OLMAZ
@@ -98,7 +98,9 @@ impl FeatureExtractor {
         )?;
 
         // LazyFrame ile group-aware shift + delta hesaplama + frame continuity
-        let result = df.clone().lazy()
+        let result = df
+            .clone()
+            .lazy()
             .with_columns([
                 // Next state (shifted within groups)
                 col("pos_x")
@@ -160,11 +162,11 @@ impl FeatureExtractor {
     pub fn filter_valid_rows(&self, df: &DataFrame) -> Result<DataFrame> {
         let delta_pos_x = df.column("delta_pos_x")?;
         let frame_continuous = df.column("frame_continuous")?;
-        
+
         // Hem delta null değil HEM frame ardışık
         let delta_valid = delta_pos_x.is_not_null();
         let frame_valid = frame_continuous.bool()?.clone();
-        
+
         let mask = delta_valid & frame_valid;
         Ok(df.filter(&mask)?)
     }
@@ -176,20 +178,30 @@ impl Default for FeatureExtractor {
     }
 }
 
-/// DataFrame'den feature'ları extract eder
-pub fn extract_features(df: &DataFrame) -> Result<(DataFrame, DataFrame)> {
+/// DataFrame'den sıralı metadata, input feature ve target feature'ları çıkarır.
+///
+/// Metadata aynı sıralama ve filtreleme adımlarından geçtiği için eğitim
+/// örnekleriyle birebir hizalıdır.
+pub fn extract_features_with_metadata(df: &DataFrame) -> Result<(DataFrame, DataFrame, DataFrame)> {
     let extractor = FeatureExtractor::new();
-    
+
     // Residual targets hesapla (group-aware)
     let df_with_targets = extractor.compute_targets(df)?;
-    
+
     // Son frame'leri filtrele (delta_* null olanlar)
     let df_valid = extractor.filter_valid_rows(&df_with_targets)?;
-    
-    // Input ve target features'ı ayır
+
+    // Metadata, input ve target features'ı aynı geçerli satırlardan ayır
+    let metadata = df_valid.select(["simulation_id", "object_id", "frame"])?;
     let inputs = extractor.extract_inputs(&df_valid)?;
     let targets = df_valid.select(MODEL_TARGET_FEATURES)?;
-    
+
+    Ok((metadata, inputs, targets))
+}
+
+/// DataFrame'den input ve target feature'ları çıkarır.
+pub fn extract_features(df: &DataFrame) -> Result<(DataFrame, DataFrame)> {
+    let (_, inputs, targets) = extract_features_with_metadata(df)?;
     Ok((inputs, targets))
 }
 
@@ -211,8 +223,11 @@ mod tests {
     fn test_target_features_are_deltas() {
         // Residual learning: target'lar delta_ ile başlamalı
         for feature in MODEL_TARGET_FEATURES.iter() {
-            assert!(feature.starts_with("delta_"), 
-                "Target feature '{}' should be a delta (residual)", feature);
+            assert!(
+                feature.starts_with("delta_"),
+                "Target feature '{}' should be a delta (residual)",
+                feature
+            );
         }
     }
 
@@ -270,10 +285,10 @@ mod tests {
         // Frame 0: delta_pos_x = pos_x[1] - pos_x[0] = 1.0 - 0.0 = 1.0
         let delta_pos_x = result.column("delta_pos_x")?.f64()?;
         assert!((delta_pos_x.get(0).unwrap() - 1.0).abs() < 1e-6);
-        
+
         // Frame 1: delta_pos_x = pos_x[2] - pos_x[1] = 2.0 - 1.0 = 1.0
         assert!((delta_pos_x.get(1).unwrap() - 1.0).abs() < 1e-6);
-        
+
         // Frame 2: Son frame, delta null olmalı
         assert!(delta_pos_x.get(2).is_none());
 
@@ -326,10 +341,14 @@ mod tests {
         // Frame 0 → 1: ✅ Geçerli (frame_continuous = true)
         // Frame 1 → 3: ❌ Geçersiz (frame_continuous = false, Frame 2 eksik)
         // Frame 3 → null: ❌ Son frame
-        
+
         // Sadece 1 geçerli transition olmalı (Frame 0 → 1)
-        assert_eq!(inputs.height(), 1, 
-            "Expected 1 valid transition (0→1), got {}", inputs.height());
+        assert_eq!(
+            inputs.height(),
+            1,
+            "Expected 1 valid transition (0→1), got {}",
+            inputs.height()
+        );
         assert_eq!(targets.height(), 1);
 
         Ok(())
@@ -369,7 +388,40 @@ mod tests {
 
         // Targets are deltas, not absolutes
         assert!(targets.column("delta_pos_x").is_ok());
-        assert!(targets.column("next_pos_x").is_err());  // Old name shouldn't exist
+        assert!(targets.column("next_pos_x").is_err()); // Old name shouldn't exist
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_metadata_stays_aligned_after_sort_and_filter() -> Result<()> {
+        let df = df![
+            "simulation_id" => &["sim-b", "sim-a", "sim-a", "sim-a"],
+            "object_id" => &["ball", "ball", "ball", "ball"],
+            "frame" => &[0i64, 2, 0, 1],
+            "pos_x" => &[10.0, 2.0, 0.0, 1.0],
+            "pos_y" => &[0.0, 0.0, 0.0, 0.0],
+            "pos_z" => &[2.0, 2.0, 2.0, 2.0],
+            "vel_x" => &[0.0, 0.0, 0.0, 0.0],
+            "vel_y" => &[0.0, 0.0, 0.0, 0.0],
+            "vel_z" => &[0.0, 0.0, 0.0, 0.0],
+            "grav_x" => &[0.0, 0.0, 0.0, 0.0],
+            "grav_y" => &[0.0, 0.0, 0.0, 0.0],
+            "grav_z" => &[-9.81, -9.81, -9.81, -9.81],
+            "mass_kg" => &[1.0, 1.0, 1.0, 1.0],
+            "friction" => &[0.0, 0.0, 0.0, 0.0],
+            "restitution" => &[0.0, 0.0, 0.0, 0.0],
+            "dt_s" => &[0.1, 0.1, 0.1, 0.1],
+        ]?;
+
+        let (metadata, inputs, targets) = extract_features_with_metadata(&df)?;
+        assert_eq!(metadata.height(), 2);
+        assert_eq!(inputs.height(), metadata.height());
+        assert_eq!(targets.height(), metadata.height());
+        assert_eq!(metadata.column("frame")?.i64()?.get(0), Some(0));
+        assert_eq!(metadata.column("frame")?.i64()?.get(1), Some(1));
+        assert_eq!(inputs.column("pos_x")?.f64()?.get(0), Some(0.0));
+        assert_eq!(inputs.column("pos_x")?.f64()?.get(1), Some(1.0));
 
         Ok(())
     }
@@ -404,28 +456,36 @@ mod tests {
         // Her objeden 2 valid frame (son frame'ler filtrelendi)
         assert_eq!(filtered.height(), 4);
 
-        // KRİTİK KONTROL: ball-1 frame 0'ın delta_pos_x'i 
+        // KRİTİK KONTROL: ball-1 frame 0'ın delta_pos_x'i
         // ball-1 frame 1'in pos_x - frame 0'ın pos_x olmalı
         // = 1.0 - 0.0 = 1.0
         let delta_pos_x = result.column("delta_pos_x")?.f64()?;
         let first_ball_delta = delta_pos_x.get(0).unwrap();
-        assert!((first_ball_delta - 1.0).abs() < 1e-6, 
-            "ball-1 frame 0 delta should be 1.0, got {}", first_ball_delta);
-        
+        assert!(
+            (first_ball_delta - 1.0).abs() < 1e-6,
+            "ball-1 frame 0 delta should be 1.0, got {}",
+            first_ball_delta
+        );
+
         // ball-1'in son frame'i (frame 2) ball-2'den ALMAMIŞ olmalı
         // Eski bug: ball-1 frame 2'nin next = ball-2 frame 0 = 10.0
         // delta = 10.0 - 2.0 = 8.0 (YANLIŞ!)
         // Yeni: ball-1 frame 2'nin next = null
         // delta = null (DOĞRU!)
         let ball1_last_delta = delta_pos_x.get(2);
-        assert!(ball1_last_delta.is_none(), 
-            "ball-1 last frame delta should be null (no cross-object leak!)");
+        assert!(
+            ball1_last_delta.is_none(),
+            "ball-1 last frame delta should be null (no cross-object leak!)"
+        );
 
         // ball-2 frame 0'ın delta_pos_x'i
         // ball-2 frame 1 - frame 0 = 11.0 - 10.0 = 1.0
         let ball2_first_delta = delta_pos_x.get(3).unwrap();
-        assert!((ball2_first_delta - 1.0).abs() < 1e-6, 
-            "ball-2 frame 0 delta should be 1.0, got {}", ball2_first_delta);
+        assert!(
+            (ball2_first_delta - 1.0).abs() < 1e-6,
+            "ball-2 frame 0 delta should be 1.0, got {}",
+            ball2_first_delta
+        );
 
         Ok(())
     }
