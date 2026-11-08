@@ -160,7 +160,9 @@ impl ExperimentManifest {
         if self.feature_order != expected_inputs || self.target_order != expected_targets {
             anyhow::bail!("Experiment feature contract does not match this application version");
         }
-        if self.model_architecture != "PhysicsMLP:13-64-64-6" {
+        // Accept both old format "PhysicsMLP:13-64-64-6" and new format "mlp"/"resnet"
+        let valid_architectures = ["PhysicsMLP:13-64-64-6", "mlp", "resnet"];
+        if !valid_architectures.contains(&self.model_architecture.as_str()) {
             anyhow::bail!(
                 "Unsupported model architecture in manifest: {}",
                 self.model_architecture

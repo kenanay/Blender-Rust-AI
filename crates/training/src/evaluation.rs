@@ -355,3 +355,13 @@ mod tests {
         Ok(())
     }
 }
+
+/// Evaluate a generic model on given features and targets
+pub fn evaluate_model_generic(
+    model: &crate::PhysicsModel,
+    features: Tensor<2>,
+    targets: Tensor<2>,
+) -> EvaluationMetrics {
+    let predictions = model.forward(features.clone());
+    EvaluationMetrics::from_tensors(predictions, targets)
+}

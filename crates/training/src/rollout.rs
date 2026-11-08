@@ -591,3 +591,109 @@ mod tests {
         Ok(())
     }
 }
+
+/// Generic autoregressive rollout for any physics model
+///
+/// Same as autoregressive_rollout but works with PhysicsModel instead of PhysicsTrainer
+pub fn autoregressive_rollout_generic(
+    model: &crate::PhysicsModel,
+    initial_state: Tensor<2>,
+    ground_truth_states: Tensor<3>,
+    num_steps: usize,
+    scales: RolloutScales,
+) -> Result<(Tensor<3>, RolloutMetrics)> {
+    if num_steps == 0 {
+        anyhow::bail!("Rollout length must be greater than zero");
+    }
+
+    let device = initial_state.device();
+    let batch_size = initial_state.shape().dims::<2>()[0];
+    let ground_truth_shape = ground_truth_states.shape().dims::<3>();
+    if ground_truth_shape[0] != batch_size || ground_truth_shape[1] < num_steps {
+        anyhow::bail!(
+            "Ground truth shape {:?} is incompatible with batch {} and {} steps",
+            ground_truth_shape,
+            batch_size,
+            num_steps
+        );
+    }
+
+    let position_scale = Tensor::<2>::from_floats([scales.position], &device);
+    let velocity_scale = Tensor::<2>::from_floats([scales.velocity], &device);
+
+    // Initialize trajectory storage [batch, num_steps, 13]
+    let mut predicted_states = Vec::with_capacity(num_steps);
+    let mut current_state = initial_state.clone();
+
+    // Metrics accumulation
+    let mut position_rmse_per_step = Vec::with_capacity(num_steps);
+    let mut velocity_rmse_per_step = Vec::with_capacity(num_steps);
+
+    // Rollout loop
+    for step in 0..num_steps {
+        // Predict delta (residual) - use model.forward instead of trainer.predict
+        let delta = model.forward(current_state.clone());
+
+        // Apply delta to get next state
+        // delta: [batch, 6] (delta_x, delta_y, delta_z, delta_vx, delta_vy, delta_vz)
+        // Update position and velocity
+        let pos = current_state.clone().slice([0..batch_size, 0..3]);
+        let vel = current_state.clone().slice([0..batch_size, 3..6]);
+        let static_features = current_state.clone().slice([0..batch_size, 6..13]);
+
+        let delta_pos = delta.clone().slice([0..batch_size, 0..3]);
+        let delta_vel = delta.clone().slice([0..batch_size, 3..6]);
+
+        // Inputs are normalized but targets/deltas are in physical units.
+        // Convert raw deltas to normalized deltas before updating state.
+        let new_pos = pos + delta_pos / position_scale.clone();
+        let new_vel = vel + delta_vel / velocity_scale.clone();
+
+        // Reconstruct full state [batch, 13]
+        current_state = Tensor::cat(vec![new_pos.clone(), new_vel.clone(), static_features], 1);
+
+        // Store prediction
+        predicted_states.push(current_state.clone());
+
+        // Compute metrics for this step
+        // Ground truth state at this step: [batch, 13]
+        let gt_state = ground_truth_states
+            .clone()
+            .slice([0..batch_size, step..step + 1, 0..13]);
+        // Reshape from [batch, 1, 13] to [batch, 13]
+        let gt_state = gt_state.reshape([batch_size, 13]);
+
+        let gt_pos = gt_state.clone().slice([0..batch_size, 0..3]);
+        let gt_vel = gt_state.clone().slice([0..batch_size, 3..6]);
+
+        // Position RMSE
+        let pos_error = ((new_pos.clone() - gt_pos) * position_scale.clone())
+            .powf_scalar(2.0)
+            .mean();
+        let pos_rmse = pos_error.into_scalar::<f32>().sqrt();
+        position_rmse_per_step.push(pos_rmse);
+
+        // Velocity RMSE
+        let vel_error = ((new_vel.clone() - gt_vel) * velocity_scale.clone())
+            .powf_scalar(2.0)
+            .mean();
+        let vel_rmse = vel_error.into_scalar::<f32>().sqrt();
+        velocity_rmse_per_step.push(vel_rmse);
+    }
+
+    // Insert the time dimension between batch and feature dimensions.
+    let predicted_trajectory = Tensor::stack::<3>(predicted_states, 1);
+
+    let metrics = RolloutMetrics {
+        num_steps,
+        position_rmse_per_step: position_rmse_per_step.clone(),
+        velocity_rmse_per_step: velocity_rmse_per_step.clone(),
+        final_position_rmse: *position_rmse_per_step.last().unwrap(),
+        final_velocity_rmse: *velocity_rmse_per_step.last().unwrap(),
+        num_samples: batch_size,
+        final_position_rmse_per_window: vec![*position_rmse_per_step.last().unwrap()],
+        final_velocity_rmse_per_window: vec![*velocity_rmse_per_step.last().unwrap()],
+    };
+
+    Ok((predicted_trajectory, metrics))
+}

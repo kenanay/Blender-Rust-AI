@@ -331,8 +331,8 @@ fn evaluate_command(model_path: &str) -> Result<()> {
     use burn::tensor::Device;
     use experiment::{run_dir_from_model, ExperimentManifest};
     use training::{
-        evaluate_analytic_baseline_from_parquet, evaluate_model, load_tensors_from_parquet,
-        save_metrics_to_csv, PhysicsTrainer,
+        evaluate_analytic_baseline_from_parquet, evaluate_model_generic, load_tensors_from_parquet,
+        save_metrics_to_csv, ModelArchitecture, PhysicsModel,
     };
 
     println!("📊 Model Evaluation\n");
@@ -349,15 +349,15 @@ fn evaluate_command(model_path: &str) -> Result<()> {
     let test_path = manifest.verify_artifact("test_data", &run_dir)?;
 
     println!("Experiment: {}", manifest.experiment_id);
+    println!("Model architecture: {}", manifest.model_architecture);
     println!("Loading model from: {}", verified_model.display());
 
-    // Initialize trainer and load model
+    // Parse architecture and load model
     let device = Device::default();
-    let config = training_config_from_manifest(&manifest);
-    let mut trainer = PhysicsTrainer::new(config, device.clone());
-
-    trainer
-        .load_model(&verified_model)
+    let architecture = ModelArchitecture::from_str(&manifest.model_architecture)
+        .with_context(|| format!("Invalid model architecture: {}", manifest.model_architecture))?;
+    
+    let model = PhysicsModel::load(architecture, &verified_model, &device)
         .context("Failed to load model")?;
 
     println!("✅ Model loaded successfully\n");
@@ -379,7 +379,7 @@ fn evaluate_command(model_path: &str) -> Result<()> {
             .with_context(|| format!("Failed to load {} data", split_name))?;
 
         // Compute metrics
-        let metrics = evaluate_model(&trainer, features, targets);
+        let metrics = evaluate_model_generic(&model, features, targets);
         println!("{}", metrics);
 
         // Save metrics to CSV
@@ -410,8 +410,8 @@ fn rollout_command(model_path: &str, num_steps: usize) -> Result<()> {
     use burn::tensor::Device;
     use experiment::{run_dir_from_model, ExperimentManifest};
     use training::{
-        autoregressive_rollout, load_rollout_data, save_rollout_metrics_to_csv, PhysicsTrainer,
-        RolloutScales,
+        autoregressive_rollout_generic, load_rollout_data, save_rollout_metrics_to_csv,
+        ModelArchitecture, PhysicsModel, RolloutScales,
     };
 
     println!("🔄 Multi-Step Rollout Evaluation\n");
@@ -427,15 +427,15 @@ fn rollout_command(model_path: &str, num_steps: usize) -> Result<()> {
     let stats_path = manifest.verify_artifact("normalization_stats", &run_dir)?;
 
     println!("Experiment: {}", manifest.experiment_id);
+    println!("Model architecture: {}", manifest.model_architecture);
     println!("Loading model from: {}", verified_model.display());
 
-    // Initialize trainer and load model
+    // Parse architecture and load model
     let device = Device::default();
-    let config = training_config_from_manifest(&manifest);
-    let mut trainer = PhysicsTrainer::new(config, device.clone());
-
-    trainer
-        .load_model(&verified_model)
+    let architecture = ModelArchitecture::from_str(&manifest.model_architecture)
+        .with_context(|| format!("Invalid model architecture: {}", manifest.model_architecture))?;
+    
+    let model = PhysicsModel::load(architecture, &verified_model, &device)
         .context("Failed to load model")?;
 
     println!("✅ Model loaded successfully\n");
@@ -454,8 +454,8 @@ fn rollout_command(model_path: &str, num_steps: usize) -> Result<()> {
     let normalization_stats = dataset::NormalizationStats::load_json(&stats_path)
         .context("Failed to load normalization statistics")?;
     let scales = RolloutScales::from_normalization_stats(&normalization_stats)?;
-    let (_predicted_traj, metrics) = autoregressive_rollout(
-        &trainer,
+    let (_predicted_traj, metrics) = autoregressive_rollout_generic(
+        &model,
         initial_states,
         ground_truth_trajs,
         num_steps,

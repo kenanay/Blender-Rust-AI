@@ -6,6 +6,7 @@ mod config;
 mod data_loader;
 mod evaluation;
 mod metrics;
+mod model_wrapper;
 mod rollout;
 mod smoke_test;
 mod smoke_test_resnet;
@@ -15,13 +16,15 @@ mod trainer_resnet;
 pub use config::TrainingConfig;
 pub use data_loader::{create_batches, load_tensors_from_parquet};
 pub use evaluation::{
-    evaluate_analytic_baseline_from_parquet, evaluate_model, load_dataframes_from_parquet,
-    save_metrics_to_csv, save_predictions_to_parquet, EvaluationMetrics,
+    evaluate_analytic_baseline_from_parquet, evaluate_model, evaluate_model_generic,
+    load_dataframes_from_parquet, save_metrics_to_csv, save_predictions_to_parquet,
+    EvaluationMetrics,
 };
 pub use metrics::{PhysicsMetrics, TrainingMetrics};
+pub use model_wrapper::{ModelArchitecture, PhysicsModel};
 pub use rollout::{
-    autoregressive_rollout, load_rollout_data, save_rollout_metrics_to_csv, RolloutMetrics,
-    RolloutScales,
+    autoregressive_rollout, autoregressive_rollout_generic, load_rollout_data,
+    save_rollout_metrics_to_csv, RolloutMetrics, RolloutScales,
 };
 pub use smoke_test::{run_smoke_test, save_training_history_to_csv};
 pub use smoke_test_resnet::run_smoke_test_resnet;
