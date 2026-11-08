@@ -6,6 +6,7 @@ mod config;
 mod data_loader;
 mod evaluation;
 mod metrics;
+mod rollout;
 mod smoke_test;
 mod trainer;
 
@@ -16,6 +17,9 @@ pub use evaluation::{
     save_predictions_to_parquet, EvaluationMetrics,
 };
 pub use metrics::{PhysicsMetrics, TrainingMetrics};
+pub use rollout::{
+    autoregressive_rollout, load_rollout_data, save_rollout_metrics_to_csv, RolloutMetrics,
+};
 pub use smoke_test::run_smoke_test;
 pub use trainer::PhysicsTrainer;
 

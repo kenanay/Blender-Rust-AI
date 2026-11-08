@@ -43,11 +43,18 @@ pub fn prepare_smoke_data() -> Result<()> {
     let stats = compute_statistics(&train_inputs, &MODEL_INPUT_FEATURES)?;
     let train_norm = normalize_features(&train_inputs, &stats, &MODEL_INPUT_FEATURES)?;
     
-    let mut train_cols = train_norm.columns().to_vec();
+    // Keep simulation_id and frame for rollout evaluation
+    // extract_features creates shifted data, so height differs. Slice to match.
+    let actual_height = train_norm.height();
+    let train_sim_id = split.train.column("simulation_id")?.head(Some(actual_height)).clone();
+    let train_frame = split.train.column("frame")?.head(Some(actual_height)).clone();
+    
+    let mut train_cols = vec![train_sim_id.with_name("sim_id".into()), train_frame.with_name("frame_num".into())];
+    train_cols.extend(train_norm.columns().to_vec());
     for col in train_targets.columns() {
         train_cols.push(col.clone());
     }
-    let train_final = DataFrame::new(train_norm.height(), train_cols)?;
+    let train_final = DataFrame::new(actual_height, train_cols)?;
     
     let train_path = output_dir.join("train_features.parquet");
     let mut file = std::fs::File::create(&train_path)?;
@@ -58,11 +65,16 @@ pub fn prepare_smoke_data() -> Result<()> {
     let (val_inputs, val_targets) = extract_features(&split.val)?;
     let val_norm = normalize_features(&val_inputs, &stats, &MODEL_INPUT_FEATURES)?;
     
-    let mut val_cols = val_norm.columns().to_vec();
+    let actual_height = val_norm.height();
+    let val_sim_id = split.val.column("simulation_id")?.head(Some(actual_height)).clone();
+    let val_frame = split.val.column("frame")?.head(Some(actual_height)).clone();
+    
+    let mut val_cols = vec![val_sim_id.with_name("sim_id".into()), val_frame.with_name("frame_num".into())];
+    val_cols.extend(val_norm.columns().to_vec());
     for col in val_targets.columns() {
         val_cols.push(col.clone());
     }
-    let val_final = DataFrame::new(val_norm.height(), val_cols)?;
+    let val_final = DataFrame::new(actual_height, val_cols)?;
     
     let val_path = output_dir.join("val_features.parquet");
     let mut file = std::fs::File::create(&val_path)?;
@@ -73,11 +85,16 @@ pub fn prepare_smoke_data() -> Result<()> {
     let (test_inputs, test_targets) = extract_features(&split.test)?;
     let test_norm = normalize_features(&test_inputs, &stats, &MODEL_INPUT_FEATURES)?;
     
-    let mut test_cols = test_norm.columns().to_vec();
+    let actual_height = test_norm.height();
+    let test_sim_id = split.test.column("simulation_id")?.head(Some(actual_height)).clone();
+    let test_frame = split.test.column("frame")?.head(Some(actual_height)).clone();
+    
+    let mut test_cols = vec![test_sim_id.with_name("sim_id".into()), test_frame.with_name("frame_num".into())];
+    test_cols.extend(test_norm.columns().to_vec());
     for col in test_targets.columns() {
         test_cols.push(col.clone());
     }
-    let test_final = DataFrame::new(test_norm.height(), test_cols)?;
+    let test_final = DataFrame::new(actual_height, test_cols)?;
     
     let test_path = output_dir.join("test_features.parquet");
     let mut file = std::fs::File::create(&test_path)?;

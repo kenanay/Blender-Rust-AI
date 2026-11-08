@@ -48,6 +48,19 @@ fn main() -> Result<()> {
             }
             evaluate_command(&args[2])
         }
+        "rollout" => {
+            if args.len() < 4 {
+                eprintln!("Hata: Model yolu ve adım sayısı gerekli");
+                eprintln!("Kullanım: {} rollout <model_path> <steps>", args[0]);
+                eprintln!("Örnek: {} rollout output/smoke_test/best_model.bin 30", args[0]);
+                std::process::exit(1);
+            }
+            let steps: usize = args[3].parse().unwrap_or_else(|_| {
+                eprintln!("Hata: Geçersiz adım sayısı: {}", args[3]);
+                std::process::exit(1);
+            });
+            rollout_command(&args[2], steps)
+        }
         "help" | "--help" | "-h" => {
             print_usage();
             Ok(())
@@ -72,6 +85,7 @@ fn print_usage() {
     println!("  prepare                   Smoke test verilerini hazırlar (JSONL → Parquet)");
     println!("  smoke-test                ML modelini smoke test ile eğitir");
     println!("  evaluate <model_path>     Eğitilmiş modeli test setinde değerlendirir");
+    println!("  rollout <model_path> <steps>  Multi-step rollout evaluation (10/30/60)");
     println!("  help                      Bu yardım mesajını gösterir");
     println!();
     println!("ÖRNEKLER:");
@@ -270,6 +284,96 @@ fn evaluate_command(model_path: &str) -> Result<()> {
     }
     
     println!("✅ Evaluation complete!");
+    
+    Ok(())
+}
+
+fn rollout_command(model_path: &str, num_steps: usize) -> Result<()> {
+    use training::{
+        autoregressive_rollout, load_rollout_data, save_rollout_metrics_to_csv,
+        PhysicsTrainer, TrainingConfig,
+    };
+    use burn::tensor::Device;
+    use std::fs;
+    
+    println!("🔄 Multi-Step Rollout Evaluation\n");
+    println!("Rollout length: {} steps", num_steps);
+    
+    // Check if model file exists
+    if !Path::new(model_path).exists() {
+        anyhow::bail!("Model file not found: {}", model_path);
+    }
+    
+    // Check if test data exists
+    let test_path = "output/smoke_test/test_features.parquet";
+    if !Path::new(test_path).exists() {
+        anyhow::bail!("Test data not found: {}\n\nRun 'prepare' command first.", test_path);
+    }
+    
+    println!("Loading model from: {}", model_path);
+    
+    // Initialize trainer and load model
+    let device = Device::default();
+    let config = TrainingConfig::smoke_test();
+    let mut trainer = PhysicsTrainer::new(config, device.clone());
+    
+    trainer.load_model(model_path)
+        .context("Failed to load model")?;
+    
+    println!("✅ Model loaded successfully\n");
+    
+    // Load rollout data
+    println!("Loading sequential data for rollout...");
+    let (initial_states, ground_truth_trajs, actual_lengths) = 
+        load_rollout_data(test_path, &device, num_steps)
+            .context("Failed to load rollout data")?;
+    
+    let num_sequences = actual_lengths.len();
+    println!("  Sequences found: {}", num_sequences);
+    println!("  Rollout length: {} steps\n", num_steps);
+    
+    // Run rollout
+    println!("Running autoregressive rollout...");
+    let (_predicted_traj, metrics) = autoregressive_rollout(
+        &trainer,
+        initial_states,
+        ground_truth_trajs,
+        num_steps,
+    ).context("Rollout failed")?;
+    
+    println!("\n{}", metrics);
+    
+    // Save metrics
+    let metrics_path = format!("output/smoke_test/rollout_{}_steps.csv", num_steps);
+    fs::create_dir_all("output/smoke_test")
+        .context("Failed to create output directory")?;
+    
+    save_rollout_metrics_to_csv(&metrics, num_steps, &metrics_path)
+        .context("Failed to save metrics")?;
+    
+    println!("\n💾 Rollout metrics saved to: {}", metrics_path);
+    
+    // Compare with 1-step baseline
+    if metrics.position_rmse_per_step.len() > 0 {
+        let step1_rmse = metrics.position_rmse_per_step[0];
+        let final_rmse = metrics.final_position_rmse;
+        let drift_factor = final_rmse / step1_rmse;
+        
+        println!("\n📊 Error Accumulation Analysis:");
+        println!("  1-step position RMSE:   {:.6} m", step1_rmse);
+        println!("  {}-step position RMSE:  {:.6} m", num_steps, final_rmse);
+        println!("  Drift factor:           {:.2}x", drift_factor);
+        
+        if drift_factor < 2.0 {
+            println!("  ✅ Good: Error grows sub-linearly (drift < 2x)");
+        } else if drift_factor < 5.0 {
+            println!("  ⚠️  Moderate: Error accumulation noticeable");
+        } else {
+            println!("  ❌ High: Significant error accumulation");
+        }
+    }
+    
+    println!("\n✅ Rollout evaluation complete!");
     
     Ok(())
 }
