@@ -42,4 +42,37 @@ impl TrainingConfig {
             weight_decay: 0.0, // No regularization for overfit test
         }
     }
+
+    /// Stage 5.3: Extended training with moderate regularization
+    pub fn extended_training() -> Self {
+        Self {
+            learning_rate: 1e-3,
+            batch_size: 16,
+            max_epochs: 500,
+            patience: 100,
+            weight_decay: 1e-4, // Light regularization
+        }
+    }
+
+    /// Stage 5.3: Long training with learning rate scheduling
+    pub fn long_training() -> Self {
+        Self {
+            learning_rate: 1e-3,
+            batch_size: 16,
+            max_epochs: 1000,
+            patience: 150,
+            weight_decay: 1e-4,
+        }
+    }
+
+    /// Stage 5.3: Optimized training (tuned hyperparameters)
+    pub fn optimized() -> Self {
+        Self {
+            learning_rate: 5e-4, // Lower initial LR
+            batch_size: 32,      // Larger batch for stability
+            max_epochs: 1000,
+            patience: 200,
+            weight_decay: 1e-3, // Stronger regularization
+        }
+    }
 }

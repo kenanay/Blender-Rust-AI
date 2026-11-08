@@ -8,8 +8,10 @@ mod evaluation;
 mod metrics;
 mod model_wrapper;
 mod rollout;
+mod scheduler;
 mod smoke_test;
 mod smoke_test_resnet;
+mod train_resnet;
 mod trainer;
 mod trainer_resnet;
 
@@ -26,8 +28,10 @@ pub use rollout::{
     autoregressive_rollout, autoregressive_rollout_generic, load_rollout_data,
     save_rollout_metrics_to_csv, RolloutMetrics, RolloutScales,
 };
+pub use scheduler::{CosineAnnealingLR, ConstantLR, LRScheduler, StepLR};
 pub use smoke_test::{run_smoke_test, save_training_history_to_csv};
 pub use smoke_test_resnet::run_smoke_test_resnet;
+pub use train_resnet::train_resnet_full;
 pub use trainer::PhysicsTrainer;
 pub use trainer_resnet::PhysicsResNetTrainer;
 

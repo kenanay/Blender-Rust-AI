@@ -41,6 +41,8 @@ fn main() -> Result<()> {
         }
         "smoke-test" => smoke_test_command(args.get(2).map(Path::new)),
         "train-resnet" => train_resnet_command(args.get(2).map(Path::new)),
+        "train-extended" => train_extended_command(args.get(2).map(Path::new)),
+        "train-long" => train_long_command(args.get(2).map(Path::new)),
         "evaluate" => {
             if args.len() < 3 {
                 eprintln!("Hata: Model yolu gerekli");
@@ -88,7 +90,9 @@ fn print_usage() {
     println!("  stats <jsonl_dosyası>     JSONL dosyası istatistiklerini gösterir");
     println!("  prepare [jsonl] [run_dir] Deney verilerini doğrular ve hazırlar");
     println!("  smoke-test [run_dir]      Deney modelini smoke test ile eğitir (MLP)");
-    println!("  train-resnet [run_dir]    Deney modelini ResNet ile eğitir");
+    println!("  train-resnet [run_dir]    Deney modelini ResNet ile eğitir (default config)");
+    println!("  train-extended [run_dir]  ResNet extended training (500 epochs)");
+    println!("  train-long [run_dir]      ResNet long training (1000 epochs + cosine LR)");
     println!("  evaluate <model_path>     Eğitilmiş modeli test setinde değerlendirir");
     println!("  rollout <model_path> <steps>  Multi-step rollout evaluation (10/30/60)");
     println!("  help                      Bu yardım mesajını gösterir");
@@ -287,6 +291,160 @@ fn train_resnet_command(explicit_run_dir: Option<&Path>) -> Result<()> {
         Some(&model_path),
     )
     .context("ResNet training failed")?;
+    save_training_history_to_csv(&history, &history_path)?;
+
+    manifest.training_config = Some(TrainingConfigRecord {
+        learning_rate: config.learning_rate,
+        batch_size: config.batch_size,
+        max_epochs: config.max_epochs,
+        patience: config.patience,
+        weight_decay: config.weight_decay,
+    });
+    manifest.model_architecture = "resnet".to_owned();
+    manifest.status = "trained".to_owned();
+    manifest.record_artifact("model", &run_dir, &model_path)?;
+    manifest.record_artifact("training_history", &run_dir, &history_path)?;
+    manifest.save(&run_dir)?;
+
+    println!("\n=== Training History ===");
+    println!("Epochs completed: {}", history.len());
+
+    if let (Some(first), Some(last)) = (history.first(), history.last()) {
+        println!("Initial train loss: {:.6}", first.train_loss);
+        println!("Final train loss:   {:.6}", last.train_loss);
+
+        if let Some(val_loss) = last.val_loss {
+            println!("Final val loss:     {:.6}", val_loss);
+        }
+
+        let improvement = (first.train_loss - last.train_loss) / first.train_loss * 100.0;
+        println!("Loss improvement:   {:.1}%", improvement);
+    }
+
+    println!("\n✅ Training complete!");
+    println!("\n📊 To evaluate the model, run:");
+    println!(
+        "   cargo run --bin physics-ai-cli -- evaluate {}",
+        model_path.display()
+    );
+
+    Ok(())
+}
+
+fn train_extended_command(explicit_run_dir: Option<&Path>) -> Result<()> {
+    use burn::tensor::Device;
+    use experiment::{resolve_existing_run_dir, ExperimentManifest, TrainingConfigRecord};
+    use training::{train_resnet_full, save_training_history_to_csv, TrainingConfig};
+
+    println!("🔥 Starting ResNet Extended Training (500 epochs)\n");
+
+    let run_dir = resolve_existing_run_dir(explicit_run_dir)?;
+    let mut manifest = ExperimentManifest::load(&run_dir)?;
+    manifest.verify_contract()?;
+    if manifest.artifacts.contains_key("model") {
+        anyhow::bail!(
+            "Experiment '{}' is already trained. Create a new run directory instead of overwriting its model.",
+            manifest.experiment_id
+        );
+    }
+    let train_path = manifest.verify_artifact("train_data", &run_dir)?;
+    let val_path = manifest.verify_artifact("validation_data", &run_dir)?;
+    manifest.verify_artifact("normalization_stats", &run_dir)?;
+    let model_path = run_dir.join("best_model.bin");
+    let history_path = run_dir.join("training_history.csv");
+    println!("Experiment: {}", manifest.experiment_id);
+
+    // Use CPU with autodiff enabled
+    let device = Device::default();
+    device.seed(manifest.model_seed);
+    let device = device.autodiff();
+    let config = TrainingConfig::extended_training();
+
+    let history = train_resnet_full(
+        &train_path,
+        &val_path,
+        device,
+        config.clone(),
+        Some(&model_path),
+    )
+    .context("ResNet extended training failed")?;
+    save_training_history_to_csv(&history, &history_path)?;
+
+    manifest.training_config = Some(TrainingConfigRecord {
+        learning_rate: config.learning_rate,
+        batch_size: config.batch_size,
+        max_epochs: config.max_epochs,
+        patience: config.patience,
+        weight_decay: config.weight_decay,
+    });
+    manifest.model_architecture = "resnet".to_owned();
+    manifest.status = "trained".to_owned();
+    manifest.record_artifact("model", &run_dir, &model_path)?;
+    manifest.record_artifact("training_history", &run_dir, &history_path)?;
+    manifest.save(&run_dir)?;
+
+    println!("\n=== Training History ===");
+    println!("Epochs completed: {}", history.len());
+
+    if let (Some(first), Some(last)) = (history.first(), history.last()) {
+        println!("Initial train loss: {:.6}", first.train_loss);
+        println!("Final train loss:   {:.6}", last.train_loss);
+
+        if let Some(val_loss) = last.val_loss {
+            println!("Final val loss:     {:.6}", val_loss);
+        }
+
+        let improvement = (first.train_loss - last.train_loss) / first.train_loss * 100.0;
+        println!("Loss improvement:   {:.1}%", improvement);
+    }
+
+    println!("\n✅ Training complete!");
+    println!("\n📊 To evaluate the model, run:");
+    println!(
+        "   cargo run --bin physics-ai-cli -- evaluate {}",
+        model_path.display()
+    );
+
+    Ok(())
+}
+
+fn train_long_command(explicit_run_dir: Option<&Path>) -> Result<()> {
+    use burn::tensor::Device;
+    use experiment::{resolve_existing_run_dir, ExperimentManifest, TrainingConfigRecord};
+    use training::{train_resnet_full, save_training_history_to_csv, TrainingConfig};
+
+    println!("🔥 Starting ResNet Long Training (1000 epochs)\n");
+
+    let run_dir = resolve_existing_run_dir(explicit_run_dir)?;
+    let mut manifest = ExperimentManifest::load(&run_dir)?;
+    manifest.verify_contract()?;
+    if manifest.artifacts.contains_key("model") {
+        anyhow::bail!(
+            "Experiment '{}' is already trained. Create a new run directory instead of overwriting its model.",
+            manifest.experiment_id
+        );
+    }
+    let train_path = manifest.verify_artifact("train_data", &run_dir)?;
+    let val_path = manifest.verify_artifact("validation_data", &run_dir)?;
+    manifest.verify_artifact("normalization_stats", &run_dir)?;
+    let model_path = run_dir.join("best_model.bin");
+    let history_path = run_dir.join("training_history.csv");
+    println!("Experiment: {}", manifest.experiment_id);
+
+    // Use CPU with autodiff enabled
+    let device = Device::default();
+    device.seed(manifest.model_seed);
+    let device = device.autodiff();
+    let config = TrainingConfig::long_training();
+
+    let history = train_resnet_full(
+        &train_path,
+        &val_path,
+        device,
+        config.clone(),
+        Some(&model_path),
+    )
+    .context("ResNet long training failed")?;
     save_training_history_to_csv(&history, &history_path)?;
 
     manifest.training_config = Some(TrainingConfigRecord {
