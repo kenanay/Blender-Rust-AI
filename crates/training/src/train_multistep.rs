@@ -1,8 +1,7 @@
 //! Multi-step training for drift reduction
 
 use crate::{
-    load_rollout_data, multistep_rollout_loss, weighted_multistep_loss, PhysicsResNetTrainer,
-    RolloutScales, TrainingConfig, TrainingMetrics,
+    load_rollout_data, PhysicsResNetTrainer, RolloutScales, TrainingConfig, TrainingMetrics,
 };
 use anyhow::{Context, Result};
 use burn::tensor::Device;
@@ -126,50 +125,88 @@ pub fn train_multistep_resnet(
         vec![1.0; config.rollout_steps]
     };
     
+    // Prepare step weights
+    let step_weights = if config.use_weighted_loss {
+        Some(weights.clone())
+    } else {
+        None
+    };
+    
+    // Convert scale arrays to scalars (use mean of components)
+    let position_scale = (scales.position[0] + scales.position[1] + scales.position[2]) / 3.0;
+    let velocity_scale = (scales.velocity[0] + scales.velocity[1] + scales.velocity[2]) / 3.0;
+    
     // Training loop
     println!("\nStarting multi-step training...");
     let mut history = Vec::new();
     let mut best_val_loss = f32::INFINITY;
     let mut epochs_without_improvement = 0;
-    let mut best_model_saved = false;
     
     for epoch in 0..config.base_config.max_epochs {
         // Training phase - multi-step rollout loss
-        // Note: This is complex because we need autodiff through rollout
-        // For now, we'll use a simplified version
+        let train_loss = trainer.train_multistep_batch(
+            train_initial.clone(),
+            train_sequences.clone(),
+            config.rollout_steps,
+            position_scale,
+            velocity_scale,
+            step_weights.clone(),
+        );
         
-        // TODO: Implement full multi-step training batch
-        // This requires careful handling of autodiff through rollout
+        // Validation phase
+        let val_loss = trainer.val_multistep_batch(
+            val_initial.clone(),
+            val_sequences.clone(),
+            config.rollout_steps,
+            position_scale,
+            velocity_scale,
+            step_weights.clone(),
+        );
         
-        // Placeholder: Use regular 1-step training for now
-        // Real implementation needs autodiff-enabled multistep_rollout_loss
+        // Log progress
+        println!(
+            "Epoch {:3} | Train Loss: {:.6} | Val Loss: {:.6}",
+            epoch + 1,
+            train_loss,
+            val_loss
+        );
         
-        println!("Epoch {:3} | Multi-step training (placeholder)", epoch + 1);
-        
-        // Early exit for now
-        if epoch >= 2 {
-            println!("\n⚠️  Multi-step training loop needs full implementation");
-            println!("    This is a complex feature requiring autodiff through rollouts");
-            break;
+        // Check for improvement
+        let is_best = val_loss < best_val_loss;
+        if is_best {
+            best_val_loss = val_loss;
+            epochs_without_improvement = 0;
+            
+            // Save best model
+            if let Some(save_path) = model_save_path.as_ref() {
+                trainer.save_model(save_path).context("Failed to save model")?;
+                println!("  ✓ Saved new best model (val_loss: {:.6})", val_loss);
+            }
+        } else {
+            epochs_without_improvement += 1;
         }
         
+        // Record metrics
         let metrics = TrainingMetrics {
             epoch: epoch + 1,
-            train_loss: 0.0,
-            val_loss: Some(0.0),
+            train_loss,
+            val_loss: Some(val_loss),
         };
         history.push(metrics);
+        
+        // Early stopping check
+        if epochs_without_improvement >= config.base_config.patience {
+            println!(
+                "\n⚠️  Early stopping: {} epochs without improvement",
+                config.base_config.patience
+            );
+            break;
+        }
     }
     
-    println!("\n=== Implementation Note ===");
-    println!("Multi-step training requires:");
-    println!("1. Autodiff-enabled rollout loop");
-    println!("2. Gradient computation through recursive predictions");
-    println!("3. Custom training batch handling");
-    println!("\nThis is a significant implementation that requires:");
-    println!("- Careful tensor operations to preserve gradients");
-    println!("- Modified trainer to handle sequence data");
-    println!("- Testing to ensure gradient flow is correct");
+    println!("\n=== Multi-Step Training Complete ===");
+    println!("Best validation loss: {:.6}", best_val_loss);
+    println!("Total epochs: {}", history.len());
     
     Ok(history)
 }

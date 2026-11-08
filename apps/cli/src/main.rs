@@ -43,6 +43,7 @@ fn main() -> Result<()> {
         "train-resnet" => train_resnet_command(args.get(2).map(Path::new)),
         "train-extended" => train_extended_command(args.get(2).map(Path::new)),
         "train-long" => train_long_command(args.get(2).map(Path::new)),
+        "train-multistep" => train_multistep_command(args.get(2).map(Path::new)),
         "evaluate" => {
             if args.len() < 3 {
                 eprintln!("Hata: Model yolu gerekli");
@@ -93,6 +94,7 @@ fn print_usage() {
     println!("  train-resnet [run_dir]    Deney modelini ResNet ile eğitir (default config)");
     println!("  train-extended [run_dir]  ResNet extended training (500 epochs)");
     println!("  train-long [run_dir]      ResNet long training (1000 epochs + cosine LR)");
+    println!("  train-multistep [run_dir] Multi-step training for drift reduction (5-step)");
     println!("  evaluate <model_path>     Eğitilmiş modeli test setinde değerlendirir");
     println!("  rollout <model_path> <steps>  Multi-step rollout evaluation (10/30/60)");
     println!("  help                      Bu yardım mesajını gösterir");
@@ -481,6 +483,101 @@ fn train_long_command(explicit_run_dir: Option<&Path>) -> Result<()> {
         "   cargo run --bin physics-ai-cli -- evaluate {}",
         model_path.display()
     );
+
+    Ok(())
+}
+
+fn train_multistep_command(explicit_run_dir: Option<&Path>) -> Result<()> {
+    use burn::tensor::Device;
+    use experiment::{resolve_existing_run_dir, ExperimentManifest, TrainingConfigRecord};
+    use training::{
+        save_training_history_to_csv, train_multistep_resnet, MultiStepConfig,
+    };
+
+    println!("🔥 Starting Multi-Step ResNet Training (Drift Reduction)\n");
+
+    let run_dir = resolve_existing_run_dir(explicit_run_dir)?;
+    let mut manifest = ExperimentManifest::load(&run_dir)?;
+    manifest.verify_contract()?;
+    
+    if manifest.artifacts.contains_key("model") {
+        anyhow::bail!(
+            "Experiment '{}' is already trained. Create a new run directory instead of overwriting its model.",
+            manifest.experiment_id
+        );
+    }
+    
+    let train_path = manifest.verify_artifact("train_data", &run_dir)?;
+    let val_path = manifest.verify_artifact("validation_data", &run_dir)?;
+    let stats_path = manifest.verify_artifact("normalization_stats", &run_dir)?;
+    let model_path = run_dir.join("best_model.bin");
+    let history_path = run_dir.join("training_history.csv");
+    
+    println!("Experiment: {}", manifest.experiment_id);
+
+    // Use CPU with autodiff enabled
+    let device = Device::default();
+    device.seed(manifest.model_seed);
+    let device = device.autodiff();
+    
+    // Use 5-step rollout configuration
+    let config = MultiStepConfig::five_step();
+    
+    println!("\n=== Multi-Step Training Configuration ===");
+    println!("Rollout Steps: {}", config.rollout_steps);
+    println!("Weighted Loss: {}", config.use_weighted_loss);
+    println!("Weight Factor: {}", config.weight_factor);
+    println!("Learning Rate: {}", config.base_config.learning_rate);
+    println!("Max Epochs: {}", config.base_config.max_epochs);
+    println!("Patience: {}", config.base_config.patience);
+
+    let history = train_multistep_resnet(
+        &train_path,
+        &val_path,
+        &stats_path,
+        device,
+        config.clone(),
+        Some(&model_path),
+    )
+    .context("Multi-step ResNet training failed")?;
+    
+    save_training_history_to_csv(&history, &history_path)?;
+
+    manifest.training_config = Some(TrainingConfigRecord {
+        learning_rate: config.base_config.learning_rate,
+        batch_size: config.base_config.batch_size,
+        max_epochs: config.base_config.max_epochs,
+        patience: config.base_config.patience,
+        weight_decay: config.base_config.weight_decay,
+    });
+    manifest.model_architecture = "resnet".to_owned();
+    manifest.status = "trained".to_owned();
+    manifest.record_artifact("model", &run_dir, &model_path)?;
+    manifest.record_artifact("training_history", &run_dir, &history_path)?;
+    manifest.save(&run_dir)?;
+
+    println!("\n=== Training History ===");
+    println!("Epochs completed: {}", history.len());
+
+    if let (Some(first), Some(last)) = (history.first(), history.last()) {
+        println!("Initial train loss: {:.6}", first.train_loss);
+        println!("Final train loss:   {:.6}", last.train_loss);
+
+        if let Some(val_loss) = last.val_loss {
+            println!("Final val loss:     {:.6}", val_loss);
+        }
+
+        let improvement = (first.train_loss - last.train_loss) / first.train_loss * 100.0;
+        println!("Loss improvement:   {:.1}%", improvement);
+    }
+
+    println!("\n✅ Multi-step training complete!");
+    println!("\n📊 To evaluate the model with rollout, run:");
+    println!(
+        "   cargo run --bin physics-ai-cli -- rollout {} 10",
+        model_path.display()
+    );
+    println!("\nThis should show significantly reduced drift compared to 1-step training!");
 
     Ok(())
 }

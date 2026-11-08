@@ -186,6 +186,130 @@ impl PhysicsResNetTrainer {
         model_valid.forward(features)
     }
 
+    /// Multi-step training batch with autodiff through rollout
+    ///
+    /// This is the core of drift reduction: train on model's own predictions.
+    ///
+    /// # Arguments
+    /// - `initial_state`: Starting state [batch, 13]
+    /// - `target_sequence`: Ground truth sequence [batch, num_steps, 13]
+    /// - `num_steps`: Number of rollout steps
+    /// - `position_scale`: Denormalization scale for position
+    /// - `velocity_scale`: Denormalization scale for velocity
+    /// - `step_weights`: Weight for each step (if None, use uniform)
+    ///
+    /// # Returns
+    /// - Training loss for this batch
+    pub fn train_multistep_batch(
+        &mut self,
+        initial_state: Tensor<2>,
+        target_sequence: Tensor<3>,
+        num_steps: usize,
+        position_scale: f32,
+        velocity_scale: f32,
+        step_weights: Option<Vec<f32>>,
+    ) -> f32 {
+        use burn::optim::GradientsParams;
+
+        let optimizer = self
+            .optimizer
+            .as_mut()
+            .expect("Optimizer not initialized. Call init_optimizer() first.");
+
+        // Move to autodiff device and require grad
+        let initial_state = initial_state
+            .to_device(&self.model.devices()[0])
+            .require_grad();
+        let target_sequence = target_sequence.to_device(&self.model.devices()[0]);
+
+        // Create forward closure that preserves gradients
+        let model = &self.model;
+        let forward_fn = |state: Tensor<2>| model.forward(state);
+
+        // Compute multi-step loss with autodiff
+        let loss = if let Some(weights) = step_weights {
+            crate::weighted_multistep_loss(
+                forward_fn,
+                initial_state,
+                target_sequence,
+                num_steps,
+                position_scale,
+                velocity_scale,
+                weights,
+            )
+        } else {
+            crate::multistep_rollout_loss(
+                forward_fn,
+                initial_state,
+                target_sequence,
+                num_steps,
+                position_scale,
+                velocity_scale,
+            )
+        };
+
+        // Backward pass - get gradients
+        let grads = loss.backward();
+
+        // Map gradients to parameters
+        let grads = GradientsParams::from_grads(grads, &self.model);
+
+        // Update weights
+        self.model = optimizer.step(self.config.learning_rate, self.model.clone(), grads);
+
+        // Return scalar loss
+        loss.into_scalar::<f32>()
+    }
+
+    /// Validation multi-step batch (no gradient computation)
+    ///
+    /// # Arguments
+    /// - `initial_state`: Starting state [batch, 13]
+    /// - `target_sequence`: Ground truth sequence [batch, num_steps, 13]
+    /// - `num_steps`: Number of rollout steps
+    /// - `position_scale`: Denormalization scale for position
+    /// - `velocity_scale`: Denormalization scale for velocity
+    /// - `step_weights`: Weight for each step (if None, use uniform)
+    ///
+    /// # Returns
+    /// - Validation loss for this batch
+    pub fn val_multistep_batch(
+        &self,
+        initial_state: Tensor<2>,
+        target_sequence: Tensor<3>,
+        num_steps: usize,
+        position_scale: f32,
+        velocity_scale: f32,
+        step_weights: Option<Vec<f32>>,
+    ) -> f32 {
+        let model_valid = self.model.valid();
+        let forward_fn = |state: Tensor<2>| model_valid.forward(state);
+
+        // Compute multi-step loss without autodiff
+        let loss = if let Some(weights) = step_weights {
+            crate::weighted_multistep_loss(
+                forward_fn,
+                initial_state,
+                target_sequence,
+                num_steps,
+                position_scale,
+                velocity_scale,
+                weights,
+            )
+        } else {
+            crate::multistep_rollout_loss(
+                forward_fn,
+                initial_state,
+                target_sequence,
+                num_steps,
+                position_scale,
+                velocity_scale,
+            )
+        };
+
+        loss.into_scalar::<f32>()
+    }
+
     /// Save model to file
     ///
     /// # Arguments

@@ -1,6 +1,6 @@
 //! Multi-step loss for training on rollouts
 
-use burn::tensor::{Device, Tensor};
+use burn::tensor::Tensor;
 
 /// Compute multi-step prediction loss
 ///

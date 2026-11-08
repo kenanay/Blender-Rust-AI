@@ -12,6 +12,7 @@ mod rollout;
 mod scheduler;
 mod smoke_test;
 mod smoke_test_resnet;
+mod train_multistep;
 mod train_resnet;
 mod trainer;
 mod trainer_resnet;
@@ -35,6 +36,7 @@ pub use rollout::{
 pub use scheduler::{CosineAnnealingLR, ConstantLR, LRScheduler, StepLR};
 pub use smoke_test::{run_smoke_test, save_training_history_to_csv};
 pub use smoke_test_resnet::run_smoke_test_resnet;
+pub use train_multistep::{train_multistep_resnet, MultiStepConfig};
 pub use train_resnet::train_resnet_full;
 pub use trainer::PhysicsTrainer;
 pub use trainer_resnet::PhysicsResNetTrainer;
