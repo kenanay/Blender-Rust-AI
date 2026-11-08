@@ -96,8 +96,10 @@ pub fn autoregressive_rollout(
         predicted_states.push(current_state.clone());
         
         // Compute metrics for this step
-        let gt_state = ground_truth_states.clone().slice([0..batch_size, step..step+1, 0..13])
-            .squeeze::<2>();
+        // Ground truth state at this step: [batch, 13]
+        let gt_state = ground_truth_states.clone().slice([0..batch_size, step..step+1, 0..13]);
+        // Reshape from [batch, 1, 13] to [batch, 13]
+        let gt_state = gt_state.reshape([batch_size, 13]);
         
         let gt_pos = gt_state.clone().slice([0..batch_size, 0..3]);
         let gt_vel = gt_state.clone().slice([0..batch_size, 3..6]);
@@ -170,12 +172,21 @@ pub fn load_rollout_data(
         )
         .map_err(|e| anyhow::anyhow!("Sort error: {}", e))?;
     
-    // Feature columns
-    let feature_cols = vec![
-        "x", "y", "z", "vx", "vy", "vz", "mass",
-        "restitution", "friction_static", "friction_dynamic",
-        "air_density", "gravity_z", "time_delta",
-    ];
+    // Feature columns (all except sim_id, frame_num, and delta_*)
+    let all_cols: Vec<String> = df.columns().iter().map(|c| c.name().to_string()).collect();
+    let feature_cols: Vec<String> = all_cols
+        .iter()
+        .filter(|c| !c.starts_with("delta_") && *c != "sim_id" && *c != "frame_num")
+        .cloned()
+        .collect();
+    
+    if feature_cols.len() != 13 {
+        anyhow::bail!(
+            "Expected 13 feature columns, found {}: {:?}",
+            feature_cols.len(),
+            feature_cols
+        );
+    }
     
     // Group by sim_id and collect sequences
     let sim_ids = df
