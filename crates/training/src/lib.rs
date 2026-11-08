@@ -7,6 +7,7 @@ mod data_loader;
 mod evaluation;
 mod metrics;
 mod model_wrapper;
+mod multistep_loss;
 mod rollout;
 mod scheduler;
 mod smoke_test;
@@ -24,6 +25,9 @@ pub use evaluation::{
 };
 pub use metrics::{PhysicsMetrics, TrainingMetrics};
 pub use model_wrapper::{ModelArchitecture, PhysicsModel};
+pub use multistep_loss::{
+    exponential_weights, linear_weights, multistep_rollout_loss, weighted_multistep_loss,
+};
 pub use rollout::{
     autoregressive_rollout, autoregressive_rollout_generic, load_rollout_data,
     save_rollout_metrics_to_csv, RolloutMetrics, RolloutScales,
