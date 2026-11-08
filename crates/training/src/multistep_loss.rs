@@ -170,8 +170,9 @@ where
 ///
 /// # Example
 /// ```
+/// use training::linear_weights;
 /// let weights = linear_weights(5);
-/// // weights = [1.0, 2.0, 3.0, 4.0, 5.0]
+/// assert_eq!(weights, vec![1.0, 2.0, 3.0, 4.0, 5.0]);
 /// ```
 pub fn linear_weights(num_steps: usize) -> Vec<f32> {
     (1..=num_steps).map(|i| i as f32).collect()
@@ -181,8 +182,9 @@ pub fn linear_weights(num_steps: usize) -> Vec<f32> {
 ///
 /// # Example
 /// ```
-/// let weights = exponential_weights(5, 1.5);
-/// // weights = [1.0, 1.5, 2.25, 3.375, 5.0625]
+/// use training::exponential_weights;
+/// let weights = exponential_weights(3, 2.0);
+/// assert_eq!(weights, vec![1.0, 2.0, 4.0]);
 /// ```
 pub fn exponential_weights(num_steps: usize, base: f32) -> Vec<f32> {
     (0..num_steps).map(|i| base.powi(i as i32)).collect()
