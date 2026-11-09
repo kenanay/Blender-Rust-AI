@@ -51,6 +51,7 @@ fn main() -> Result<()> {
             let fast = args.get(3).map(|s| s.as_str() == "--fast").unwrap_or(false);
             train_curriculum_command(args.get(2).map(Path::new), fast)
         }
+        "train-k10" => train_k10_command(args.get(2).map(Path::new)),
         "evaluate" => {
             if args.len() < 3 {
                 eprintln!("Hata: Model yolu gerekli");
@@ -117,6 +118,8 @@ fn print_usage() {
     println!("  train-extended [run_dir]  ResNet extended training (500 epochs)");
     println!("  train-long [run_dir]      ResNet long training (1000 epochs + cosine LR)");
     println!("  train-multistep [run_dir] Multi-step training for drift reduction (5-step)");
+    println!("  train-curriculum [run_dir] [--fast]  Curriculum learning (K=3→5→7)");
+    println!("  train-k10 [run_dir]       Direct K=10 multi-step training (Stage 7.3)");
     println!("  evaluate <model_path>     Eğitilmiş modeli test setinde değerlendirir");
     println!("  rollout <model> <steps> [options]  Sliding-window rollout evaluation");
     println!("  rollout-suite <model> [options]    Run 10/30/60-step evaluations");
@@ -793,6 +796,114 @@ fn train_curriculum_command(explicit_run_dir: Option<&Path>, fast_mode: bool) ->
         model_path.display()
     );
     println!("\nExpected: Drift <6x @ 10-step (target achieved!)");
+
+    Ok(())
+}
+
+fn train_k10_command(explicit_run_dir: Option<&Path>) -> Result<()> {
+    use burn::tensor::Device;
+    use experiment::{resolve_existing_run_dir, ExperimentManifest, TrainingConfigRecord};
+    use training::{save_training_history_to_csv, train_multistep_resnet, MultiStepConfig};
+
+    println!("🎯 Stage 7.3: Direct K=10 Multi-Step Training\n");
+    println!("Strategy: Direct exposure to 10-step rollouts (no curriculum)");
+    println!("Goal: <6x drift @ 10-step rollout\n");
+
+    let run_dir = resolve_existing_run_dir(explicit_run_dir)?;
+    let mut manifest = ExperimentManifest::load(&run_dir)?;
+    manifest.verify_contract()?;
+
+    if manifest.artifacts.contains_key("model") {
+        anyhow::bail!(
+            "Experiment '{}' is already trained. Create a new run directory instead.",
+            manifest.experiment_id
+        );
+    }
+
+    let train_path = manifest.verify_artifact("train_data", &run_dir)?;
+    let val_path = manifest.verify_artifact("validation_data", &run_dir)?;
+    let stats_path = manifest.verify_artifact("normalization_stats", &run_dir)?;
+    let model_path = run_dir.join("best_model.bin");
+    let history_path = run_dir.join("training_history.csv");
+
+    println!("Experiment: {}", manifest.experiment_id);
+
+    // Use CPU with autodiff
+    let device = Device::default();
+    device.seed(manifest.model_seed);
+    let device = device.autodiff();
+
+    // K=10 direct training config
+    let config = MultiStepConfig::stage7_direct_k10();
+
+    println!("\n=== K=10 Direct Training Configuration ===");
+    println!("Rollout steps:    {}", config.rollout_steps);
+    println!("Batch size:       {}", config.base_config.batch_size);
+    println!("Learning rate:    {:.0e}", config.base_config.learning_rate);
+    println!("Max epochs:       {}", config.base_config.max_epochs);
+    println!("Patience:         {}", config.base_config.patience);
+    println!("Weighted loss:    {}", config.use_weighted_loss);
+    println!("Weight factor:    {:.1}", config.weight_factor);
+
+    println!("\n🚀 Starting K={} direct training...\n", config.rollout_steps);
+
+    let history = train_multistep_resnet(
+        &train_path,
+        &val_path,
+        &stats_path,
+        device,
+        config.clone(),
+        Some(&model_path),
+    )
+    .context("K=10 direct training failed")?;
+
+    save_training_history_to_csv(&history, &history_path)?;
+
+    // Update manifest
+    manifest.training_config = Some(TrainingConfigRecord {
+        learning_rate: config.base_config.learning_rate,
+        batch_size: config.base_config.batch_size,
+        max_epochs: config.base_config.max_epochs,
+        patience: config.base_config.patience,
+        weight_decay: config.base_config.weight_decay,
+    });
+    manifest.model_architecture = "resnet".to_owned();
+    manifest.status = "trained".to_owned();
+    manifest.record_artifact("model", &run_dir, &model_path)?;
+    manifest.record_artifact("training_history", &run_dir, &history_path)?;
+    manifest.save(&run_dir)?;
+
+    println!("\n=== Training Summary ===");
+    println!("Total epochs: {}", history.len());
+    println!("Rollout steps: K={}", config.rollout_steps);
+
+    if let (Some(first), Some(last)) = (history.first(), history.last()) {
+        println!("Initial train loss: {:.6}", first.train_loss);
+        println!("Final train loss:   {:.6}", last.train_loss);
+
+        if let Some(val_loss) = last.val_loss {
+            println!("Final val loss:     {:.6}", val_loss);
+        }
+
+        let improvement = (first.train_loss - last.train_loss) / first.train_loss * 100.0;
+        println!("Loss improvement:   {:.1}%", improvement);
+    }
+
+    println!("\n✅ K=10 direct training complete!\n");
+    println!("📊 To evaluate rollout performance:");
+    println!(
+        "   cargo run --bin physics-ai-cli -- rollout {} 10",
+        model_path.display()
+    );
+    println!(
+        "   cargo run --bin physics-ai-cli -- rollout {} 10 --hybrid",
+        model_path.display()
+    );
+    println!(
+        "   cargo run --bin physics-ai-cli -- rollout {} 30 --hybrid",
+        model_path.display()
+    );
+    println!("\n🎯 Expected: Drift <6x @ 10-step (Stage 7.3 target)");
 
     Ok(())
 }

@@ -73,6 +73,22 @@ impl MultiStepConfig {
         }
     }
 
+    /// Stage 7.3: Direct K=10 multi-step training (no curriculum)
+    pub fn stage7_direct_k10() -> Self {
+        let mut config = TrainingConfig::quick_collision();
+        config.batch_size = 32;  // Reduced for K=10 memory requirements
+        config.learning_rate = 3e-4;  // Conservative LR for stability
+        config.max_epochs = 60;  // Sufficient epochs for K=10 convergence
+        config.patience = 15;  // Allow for training fluctuations
+
+        Self {
+            base_config: config,
+            rollout_steps: 10,
+            use_weighted_loss: true,
+            weight_factor: 1.5,  // Emphasize later steps
+        }
+    }
+
     /// Stage 5.4: 5-step rollout training (legacy)
     pub fn five_step() -> Self {
         Self {
