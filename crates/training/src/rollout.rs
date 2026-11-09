@@ -11,36 +11,68 @@ use std::path::Path;
 /// Physical standard deviations needed to apply raw deltas to normalized state.
 #[derive(Debug, Clone, Copy)]
 pub struct RolloutScales {
+    pub position_mean: [f32; 3],
     pub position: [f32; 3],
+    pub velocity_mean: [f32; 3],
     pub velocity: [f32; 3],
+    pub feature_mean: [f32; 13],
+    pub feature_std: [f32; 13],
 }
 
 impl RolloutScales {
     pub fn from_normalization_stats(stats: &NormalizationStats) -> Result<Self> {
-        fn scales(stats: &NormalizationStats, names: [&str; 3]) -> Result<[f32; 3]> {
-            let mut values = [0.0; 3];
+        fn values(
+            stats: &NormalizationStats,
+            names: [&str; 3],
+        ) -> Result<([f32; 3], [f32; 3])> {
+            let mut means = [0.0; 3];
+            let mut standard_deviations = [0.0; 3];
             for (index, name) in names.into_iter().enumerate() {
-                let (_, std) = stats
+                let (mean, std) = stats
                     .get_stat(name)
                     .ok_or_else(|| anyhow::anyhow!("Missing normalization stat: {name}"))?;
-                if !std.is_finite() || std <= 0.0 {
-                    anyhow::bail!("Invalid normalization std for {name}: {std}");
+                if !mean.is_finite() || !std.is_finite() || std <= 0.0 {
+                    anyhow::bail!("Invalid normalization values for {name}: mean={mean}, std={std}");
                 }
-                values[index] = std as f32;
+                means[index] = mean as f32;
+                standard_deviations[index] = std as f32;
             }
-            Ok(values)
+            Ok((means, standard_deviations))
+        }
+
+        let (position_mean, position) = values(stats, ["pos_x", "pos_y", "pos_z"])?;
+        let (velocity_mean, velocity) = values(stats, ["vel_x", "vel_y", "vel_z"])?;
+        let mut feature_mean = [0.0_f32; 13];
+        let mut feature_std = [0.0_f32; 13];
+        for (index, name) in MODEL_INPUT_FEATURES.iter().enumerate() {
+            let (mean, std) = stats
+                .get_stat(name)
+                .ok_or_else(|| anyhow::anyhow!("Missing normalization stat: {name}"))?;
+            if !mean.is_finite() || !std.is_finite() || std <= 0.0 {
+                anyhow::bail!("Invalid normalization values for {name}: mean={mean}, std={std}");
+            }
+            feature_mean[index] = mean as f32;
+            feature_std[index] = std as f32;
         }
 
         Ok(Self {
-            position: scales(stats, ["pos_x", "pos_y", "pos_z"])?,
-            velocity: scales(stats, ["vel_x", "vel_y", "vel_z"])?,
+            position_mean,
+            position,
+            velocity_mean,
+            velocity,
+            feature_mean,
+            feature_std,
         })
     }
 
     pub fn unit() -> Self {
         Self {
+            position_mean: [0.0; 3],
             position: [1.0; 3],
+            velocity_mean: [0.0; 3],
             velocity: [1.0; 3],
+            feature_mean: [0.0; 13],
+            feature_std: [1.0; 13],
         }
     }
 }
@@ -157,8 +189,16 @@ impl std::fmt::Display for RolloutMetrics {
 
         if let Ok(summary) = self.position_distribution() {
             writeln!(f, "  Window Position RMSE Distribution:")?;
-            writeln!(f, "    Mean / Median: {:.6} / {:.6} m", summary.mean, summary.median)?;
-            writeln!(f, "    P90 / P95:     {:.6} / {:.6} m", summary.p90, summary.p95)?;
+            writeln!(
+                f,
+                "    Mean / Median: {:.6} / {:.6} m",
+                summary.mean, summary.median
+            )?;
+            writeln!(
+                f,
+                "    P90 / P95:     {:.6} / {:.6} m",
+                summary.p90, summary.p95
+            )?;
             writeln!(f, "    Max:           {:.6} m", summary.max)?;
         }
 
@@ -229,6 +269,8 @@ pub fn autoregressive_rollout(
     // Metrics accumulation
     let mut position_rmse_per_step = Vec::with_capacity(num_steps);
     let mut velocity_rmse_per_step = Vec::with_capacity(num_steps);
+    let mut final_position_rmse_per_window = Vec::new();
+    let mut final_velocity_rmse_per_window = Vec::new();
 
     // Rollout loop
     for step in 0..num_steps {
@@ -268,18 +310,19 @@ pub fn autoregressive_rollout(
         let gt_vel = gt_state.clone().slice([0..batch_size, 3..6]);
 
         // Position RMSE
-        let pos_error = ((new_pos.clone() - gt_pos) * position_scale.clone())
-            .powf_scalar(2.0)
-            .mean();
-        let pos_rmse = pos_error.into_scalar::<f32>().sqrt();
+        let pos_squared = ((new_pos.clone() - gt_pos) * position_scale.clone()).powf_scalar(2.0);
+        let pos_rmse = pos_squared.clone().mean().into_scalar::<f32>().sqrt();
         position_rmse_per_step.push(pos_rmse);
 
         // Velocity RMSE
-        let vel_error = ((new_vel.clone() - gt_vel) * velocity_scale.clone())
-            .powf_scalar(2.0)
-            .mean();
-        let vel_rmse = vel_error.into_scalar::<f32>().sqrt();
+        let vel_squared = ((new_vel.clone() - gt_vel) * velocity_scale.clone()).powf_scalar(2.0);
+        let vel_rmse = vel_squared.clone().mean().into_scalar::<f32>().sqrt();
         velocity_rmse_per_step.push(vel_rmse);
+
+        if step + 1 == num_steps {
+            final_position_rmse_per_window = per_window_rmse(pos_squared)?;
+            final_velocity_rmse_per_window = per_window_rmse(vel_squared)?;
+        }
     }
 
     // Insert the time dimension between batch and feature dimensions.
@@ -292,33 +335,68 @@ pub fn autoregressive_rollout(
         final_position_rmse: *position_rmse_per_step.last().unwrap(),
         final_velocity_rmse: *velocity_rmse_per_step.last().unwrap(),
         num_samples: batch_size,
-        final_position_rmse_per_window: vec![*position_rmse_per_step.last().unwrap()],
-        final_velocity_rmse_per_window: vec![*velocity_rmse_per_step.last().unwrap()],
+        final_position_rmse_per_window,
+        final_velocity_rmse_per_window,
     };
 
     Ok((predicted_trajectory, metrics))
 }
 
-/// Load sequential data for rollout evaluation
-///
-/// Loads consecutive frames from a simulation for rollout testing
-///
-/// # Arguments
-/// - `parquet_path`: Path to parquet file with sequential data
-/// - `device`: Device to load tensors on
-/// - `max_rollout_length`: Maximum rollout length to support
-///
-/// # Returns
-/// - Initial states [num_sequences, 13]
-/// - Ground truth trajectories [num_sequences, max_rollout_length, 13]
-/// - Actual lengths per sequence (some may be shorter)
+fn per_window_rmse(squared_errors: Tensor<2>) -> Result<Vec<f32>> {
+    squared_errors
+        .mean_dim(1)
+        .sqrt()
+        .to_data()
+        .try_to_vec::<f32>()
+        .map_err(|error| anyhow::anyhow!("Failed to read per-window rollout errors: {error}"))
+}
+
+/// Load sequential data using every valid start frame (`stride = 1`).
 pub fn load_rollout_data(
     parquet_path: impl AsRef<Path>,
     device: &Device,
     max_rollout_length: usize,
 ) -> Result<(Tensor<2>, Tensor<3>, Vec<usize>)> {
+    let (initial, trajectories, windows) =
+        load_rollout_windows(parquet_path, device, max_rollout_length)?;
+    let lengths = vec![max_rollout_length; windows.len()];
+    Ok((initial, trajectories, lengths))
+}
+
+/// Load sequential data for sliding-window rollout evaluation.
+///
+/// Frame gaps and object boundaries split trajectories. Every valid window
+/// inside a continuous segment is returned according to `stride`.
+///
+/// # Arguments
+/// - `parquet_path`: Path to parquet file with sequential data
+/// - `device`: Device to load tensors on
+/// - `max_rollout_length`: Number of future steps in each window
+/// - `stride`: Distance between consecutive start frames
+///
+/// # Returns
+/// - Initial states [num_sequences, 13]
+/// - Ground truth trajectories [num_sequences, max_rollout_length, 13]
+/// - Metadata for each window
+pub fn load_rollout_windows(
+    parquet_path: impl AsRef<Path>,
+    device: &Device,
+    max_rollout_length: usize,
+) -> Result<(Tensor<2>, Tensor<3>, Vec<RolloutWindow>)> {
+    load_rollout_windows_with_stride(parquet_path, device, max_rollout_length, 1)
+}
+
+pub fn load_rollout_windows_with_stride(
+    parquet_path: impl AsRef<Path>,
+    device: &Device,
+    max_rollout_length: usize,
+    stride: usize,
+) -> Result<(Tensor<2>, Tensor<3>, Vec<RolloutWindow>)> {
     if max_rollout_length == 0 {
         anyhow::bail!("Rollout length must be greater than zero");
+    }
+    if stride == 0 {
+        anyhow::bail!("Rollout window stride must be greater than zero");
     }
 
     // Load full dataset
@@ -362,7 +440,7 @@ pub fn load_rollout_data(
 
     let mut initial_states = Vec::new();
     let mut trajectories = Vec::new();
-    let mut actual_lengths = Vec::new();
+    let mut windows = Vec::new();
 
     // Iterate over each simulation/object sequence.
     for (sim_id, object_id) in sequence_keys {
@@ -398,32 +476,40 @@ pub fn load_rollout_data(
 
             let segment_len = segment_end - segment_start;
             if segment_len > max_rollout_length {
-                let mut state_vecs = Vec::with_capacity(max_rollout_length + 1);
-                for row_idx in segment_start..segment_start + max_rollout_length + 1 {
-                    let mut row_data = Vec::with_capacity(MODEL_INPUT_FEATURES.len());
-                    for col_name in MODEL_INPUT_FEATURES {
-                        let value = features
-                            .column(col_name)?
-                            .get(row_idx)?
-                            .try_extract::<f64>()
-                            .map_err(|error| {
-                                anyhow::anyhow!(
-                                    "Invalid feature {col_name} for {sim_id}/{object_id} at row {row_idx}: {error}"
-                                )
-                            })?;
-                        if !value.is_finite() {
-                            anyhow::bail!(
-                                "Non-finite feature {col_name} for {sim_id}/{object_id} at row {row_idx}"
-                            );
+                let final_window_start = segment_end - max_rollout_length - 1;
+                for window_start in (segment_start..=final_window_start).step_by(stride) {
+                    let mut state_vecs = Vec::with_capacity(max_rollout_length + 1);
+                    for row_idx in window_start..window_start + max_rollout_length + 1 {
+                        let mut row_data = Vec::with_capacity(MODEL_INPUT_FEATURES.len());
+                        for col_name in MODEL_INPUT_FEATURES {
+                            let value = features
+                                .column(col_name)?
+                                .get(row_idx)?
+                                .try_extract::<f64>()
+                                .map_err(|error| {
+                                    anyhow::anyhow!(
+                                        "Invalid feature {col_name} for {sim_id}/{object_id} at row {row_idx}: {error}"
+                                    )
+                                })?;
+                            if !value.is_finite() {
+                                anyhow::bail!(
+                                    "Non-finite feature {col_name} for {sim_id}/{object_id} at row {row_idx}"
+                                );
+                            }
+                            row_data.push(value as f32);
                         }
-                        row_data.push(value as f32);
+                        state_vecs.push(row_data);
                     }
-                    state_vecs.push(row_data);
-                }
 
-                initial_states.push(state_vecs[0].clone());
-                trajectories.push(state_vecs[1..].to_vec());
-                actual_lengths.push(max_rollout_length);
+                    initial_states.push(state_vecs[0].clone());
+                    trajectories.push(state_vecs[1..].to_vec());
+                    windows.push(RolloutWindow {
+                        simulation_id: sim_id.clone(),
+                        object_id: object_id.clone(),
+                        start_frame: frames[window_start],
+                        end_frame: frames[window_start + max_rollout_length],
+                    });
+                }
             }
             segment_start = segment_end;
         }
@@ -459,7 +545,7 @@ pub fn load_rollout_data(
         13,
     ]);
 
-    Ok((initial_tensor, traj_tensor, actual_lengths))
+    Ok((initial_tensor, traj_tensor, windows))
 }
 
 /// Save rollout metrics to CSV
@@ -485,6 +571,78 @@ pub fn save_rollout_metrics_to_csv(
         .finish(&mut df.clone())
         .map_err(|e| anyhow::anyhow!("CSV write error: {}", e))?;
 
+    Ok(())
+}
+
+/// Save one final-step error row for every sliding rollout window.
+pub fn save_rollout_window_metrics_to_csv(
+    metrics: &RolloutMetrics,
+    windows: &[RolloutWindow],
+    output_path: impl AsRef<Path>,
+) -> Result<()> {
+    if windows.len() != metrics.final_position_rmse_per_window.len()
+        || windows.len() != metrics.final_velocity_rmse_per_window.len()
+    {
+        anyhow::bail!(
+            "Rollout metadata/error mismatch: {} windows, {} position errors, {} velocity errors",
+            windows.len(),
+            metrics.final_position_rmse_per_window.len(),
+            metrics.final_velocity_rmse_per_window.len()
+        );
+    }
+
+    let mut dataframe = df! {
+        "simulation_id" => windows.iter().map(|window| window.simulation_id.clone()).collect::<Vec<_>>(),
+        "object_id" => windows.iter().map(|window| window.object_id.clone()).collect::<Vec<_>>(),
+        "start_frame" => windows.iter().map(|window| window.start_frame).collect::<Vec<_>>(),
+        "end_frame" => windows.iter().map(|window| window.end_frame).collect::<Vec<_>>(),
+        "rollout_steps" => vec![metrics.num_steps as i64; windows.len()],
+        "final_position_rmse" => metrics.final_position_rmse_per_window.iter().map(|value| *value as f64).collect::<Vec<_>>(),
+        "final_velocity_rmse" => metrics.final_velocity_rmse_per_window.iter().map(|value| *value as f64).collect::<Vec<_>>(),
+    }?;
+    let mut file = std::fs::File::create(output_path.as_ref())?;
+    CsvWriter::new(&mut file).finish(&mut dataframe)?;
+    Ok(())
+}
+
+/// Save aggregate final-step distributions and coverage for one rollout length.
+pub fn save_rollout_summary_to_csv(
+    metrics: &RolloutMetrics,
+    windows: &[RolloutWindow],
+    stride: usize,
+    output_path: impl AsRef<Path>,
+) -> Result<()> {
+    let position = metrics.position_distribution()?;
+    let velocity = metrics.velocity_distribution()?;
+    let simulation_count = windows
+        .iter()
+        .map(|window| window.simulation_id.as_str())
+        .collect::<BTreeSet<_>>()
+        .len();
+    let object_count = windows
+        .iter()
+        .map(|window| (window.simulation_id.as_str(), window.object_id.as_str()))
+        .collect::<BTreeSet<_>>()
+        .len();
+
+    let summaries = [position, velocity];
+    let mut dataframe = df! {
+        "metric" => ["position_rmse", "velocity_rmse"],
+        "rollout_steps" => [metrics.num_steps as i64; 2],
+        "stride" => [stride as i64; 2],
+        "window_count" => [windows.len() as i64; 2],
+        "simulation_count" => [simulation_count as i64; 2],
+        "object_trajectory_count" => [object_count as i64; 2],
+        "global_rmse" => [metrics.final_position_rmse as f64, metrics.final_velocity_rmse as f64],
+        "mean" => summaries.map(|summary| summary.mean as f64),
+        "median" => summaries.map(|summary| summary.median as f64),
+        "std_dev" => summaries.map(|summary| summary.std_dev as f64),
+        "p90" => summaries.map(|summary| summary.p90 as f64),
+        "p95" => summaries.map(|summary| summary.p95 as f64),
+        "max" => summaries.map(|summary| summary.max as f64),
+    }?;
+    let mut file = std::fs::File::create(output_path.as_ref())?;
+    CsvWriter::new(&mut file).finish(&mut dataframe)?;
     Ok(())
 }
 
@@ -548,6 +706,8 @@ mod tests {
         assert_eq!(metrics.num_steps, num_steps);
         assert_eq!(metrics.position_rmse_per_step.len(), num_steps);
         assert_eq!(metrics.num_samples, batch_size);
+        assert_eq!(metrics.final_position_rmse_per_window.len(), batch_size);
+        assert_eq!(metrics.final_velocity_rmse_per_window.len(), batch_size);
     }
 
     #[test]
@@ -590,6 +750,52 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn load_rollout_uses_all_sliding_windows_and_stride() -> Result<()> {
+        let directory = tempdir()?;
+        let path = directory.path().join("sliding.parquet");
+        let rows = 6;
+        let mut columns = vec![
+            Column::new("sim_id".into(), vec!["sim-a"; rows]),
+            Column::new("object_id".into(), vec!["object-a"; rows]),
+            Column::new("frame_num".into(), [10_i64, 11, 12, 13, 14, 15]),
+        ];
+        for (index, feature) in MODEL_INPUT_FEATURES.iter().enumerate() {
+            columns.push(Column::new((*feature).into(), vec![index as f64; rows]));
+        }
+        let mut dataframe = DataFrame::new(rows, columns)?;
+        ParquetWriter::new(std::fs::File::create(&path)?).finish(&mut dataframe)?;
+
+        let device = Device::default();
+        let (_, _, stride_one) = load_rollout_windows_with_stride(&path, &device, 2, 1)?;
+        let (_, _, stride_two) = load_rollout_windows_with_stride(&path, &device, 2, 2)?;
+
+        assert_eq!(stride_one.len(), 4);
+        assert_eq!(
+            stride_one
+                .iter()
+                .map(|window| window.start_frame)
+                .collect::<Vec<_>>(),
+            vec![10, 11, 12, 13]
+        );
+        assert_eq!(stride_two.len(), 2);
+        assert_eq!(stride_two[1].start_frame, 12);
+        assert_eq!(stride_two[1].end_frame, 14);
+        Ok(())
+    }
+
+    #[test]
+    fn distribution_summary_reports_percentiles() -> Result<()> {
+        let summary = DistributionSummary::from_values(&[1.0, 2.0, 3.0, 4.0, 5.0])?;
+        assert_eq!(summary.count, 5);
+        assert_eq!(summary.mean, 3.0);
+        assert_eq!(summary.median, 3.0);
+        assert!((summary.p90 - 4.6).abs() < 1e-6);
+        assert!((summary.p95 - 4.8).abs() < 1e-6);
+        assert_eq!(summary.max, 5.0);
+        Ok(())
+    }
 }
 
 /// Generic autoregressive rollout for any physics model
@@ -628,6 +834,8 @@ pub fn autoregressive_rollout_generic(
     // Metrics accumulation
     let mut position_rmse_per_step = Vec::with_capacity(num_steps);
     let mut velocity_rmse_per_step = Vec::with_capacity(num_steps);
+    let mut final_position_rmse_per_window = Vec::new();
+    let mut final_velocity_rmse_per_window = Vec::new();
 
     // Rollout loop
     for step in 0..num_steps {
@@ -667,18 +875,19 @@ pub fn autoregressive_rollout_generic(
         let gt_vel = gt_state.clone().slice([0..batch_size, 3..6]);
 
         // Position RMSE
-        let pos_error = ((new_pos.clone() - gt_pos) * position_scale.clone())
-            .powf_scalar(2.0)
-            .mean();
-        let pos_rmse = pos_error.into_scalar::<f32>().sqrt();
+        let pos_squared = ((new_pos.clone() - gt_pos) * position_scale.clone()).powf_scalar(2.0);
+        let pos_rmse = pos_squared.clone().mean().into_scalar::<f32>().sqrt();
         position_rmse_per_step.push(pos_rmse);
 
         // Velocity RMSE
-        let vel_error = ((new_vel.clone() - gt_vel) * velocity_scale.clone())
-            .powf_scalar(2.0)
-            .mean();
-        let vel_rmse = vel_error.into_scalar::<f32>().sqrt();
+        let vel_squared = ((new_vel.clone() - gt_vel) * velocity_scale.clone()).powf_scalar(2.0);
+        let vel_rmse = vel_squared.clone().mean().into_scalar::<f32>().sqrt();
         velocity_rmse_per_step.push(vel_rmse);
+
+        if step + 1 == num_steps {
+            final_position_rmse_per_window = per_window_rmse(pos_squared)?;
+            final_velocity_rmse_per_window = per_window_rmse(vel_squared)?;
+        }
     }
 
     // Insert the time dimension between batch and feature dimensions.
@@ -691,9 +900,239 @@ pub fn autoregressive_rollout_generic(
         final_position_rmse: *position_rmse_per_step.last().unwrap(),
         final_velocity_rmse: *velocity_rmse_per_step.last().unwrap(),
         num_samples: batch_size,
-        final_position_rmse_per_window: vec![*position_rmse_per_step.last().unwrap()],
-        final_velocity_rmse_per_window: vec![*velocity_rmse_per_step.last().unwrap()],
+        final_position_rmse_per_window,
+        final_velocity_rmse_per_window,
     };
 
     Ok((predicted_trajectory, metrics))
+}
+
+/// Autoregressive rollout with a ground-contact constraint applied in physical space.
+///
+/// Unlike the legacy scalar helper, this function uses the complete per-feature
+/// normalization means and standard deviations. Each window keeps its own
+/// friction, restitution, gravity, and time-step values.
+pub fn autoregressive_rollout_generic_hybrid(
+    model: &crate::PhysicsModel,
+    initial_state: Tensor<2>,
+    ground_truth_states: Tensor<3>,
+    num_steps: usize,
+    scales: RolloutScales,
+    ground_level: f32,
+) -> Result<(Tensor<3>, RolloutMetrics)> {
+    if num_steps == 0 {
+        anyhow::bail!("Rollout length must be greater than zero");
+    }
+
+    let device = initial_state.device();
+    let batch_size = initial_state.shape().dims::<2>()[0];
+    let ground_truth_shape = ground_truth_states.shape().dims::<3>();
+    if ground_truth_shape[0] != batch_size || ground_truth_shape[1] < num_steps {
+        anyhow::bail!(
+            "Ground truth shape {:?} is incompatible with batch {} and {} steps",
+            ground_truth_shape,
+            batch_size,
+            num_steps
+        );
+    }
+
+    let position_scale = Tensor::<2>::from_floats([scales.position], &device);
+    let velocity_scale = Tensor::<2>::from_floats([scales.velocity], &device);
+    let mut predicted_states = Vec::with_capacity(num_steps);
+    let mut current_state = initial_state;
+    let mut position_rmse_per_step = Vec::with_capacity(num_steps);
+    let mut velocity_rmse_per_step = Vec::with_capacity(num_steps);
+    let mut final_position_rmse_per_window = Vec::new();
+    let mut final_velocity_rmse_per_window = Vec::new();
+
+    for step in 0..num_steps {
+        let delta = model.forward(current_state.clone());
+        let mut states = current_state
+            .to_data()
+            .try_to_vec::<f32>()
+            .map_err(|error| anyhow::anyhow!("Failed to read hybrid state tensor: {error}"))?;
+        let deltas = delta
+            .to_data()
+            .try_to_vec::<f32>()
+            .map_err(|error| anyhow::anyhow!("Failed to read hybrid delta tensor: {error}"))?;
+
+        for sample in 0..batch_size {
+            let state_offset = sample * 13;
+            let delta_offset = sample * 6;
+            let physical = |feature: usize| {
+                states[state_offset + feature] * scales.feature_std[feature]
+                    + scales.feature_mean[feature]
+            };
+            let predicted_position = [
+                physical(0) + deltas[delta_offset],
+                physical(1) + deltas[delta_offset + 1],
+                physical(2) + deltas[delta_offset + 2],
+            ];
+            let predicted_velocity = [
+                physical(3) + deltas[delta_offset + 3],
+                physical(4) + deltas[delta_offset + 4],
+                physical(5) + deltas[delta_offset + 5],
+            ];
+            let params = crate::PhysicsParams {
+                ground_level: ground_level as f64,
+                restitution: physical(11).clamp(0.0, 1.0) as f64,
+                friction: physical(10).max(0.0) as f64,
+                gravity: [physical(6) as f64, physical(7) as f64, physical(8) as f64],
+                dt: physical(12).max(f32::EPSILON) as f64,
+            };
+            let (position, velocity) = crate::apply_physics_constraints(
+                predicted_position.map(f64::from),
+                predicted_velocity.map(f64::from),
+                &params,
+            );
+            for axis in 0..3 {
+                states[state_offset + axis] =
+                    (position[axis] as f32 - scales.feature_mean[axis])
+                        / scales.feature_std[axis];
+                states[state_offset + 3 + axis] =
+                    (velocity[axis] as f32 - scales.feature_mean[3 + axis])
+                        / scales.feature_std[3 + axis];
+            }
+        }
+
+        current_state =
+            Tensor::<1>::from_floats(states.as_slice(), &device).reshape([batch_size, 13]);
+        predicted_states.push(current_state.clone());
+
+        let ground_truth = ground_truth_states
+            .clone()
+            .slice([0..batch_size, step..step + 1, 0..13])
+            .reshape([batch_size, 13]);
+        let predicted_position = current_state.clone().slice([0..batch_size, 0..3]);
+        let predicted_velocity = current_state.clone().slice([0..batch_size, 3..6]);
+        let target_position = ground_truth.clone().slice([0..batch_size, 0..3]);
+        let target_velocity = ground_truth.slice([0..batch_size, 3..6]);
+        let position_squared =
+            ((predicted_position - target_position) * position_scale.clone()).powf_scalar(2.0);
+        let velocity_squared =
+            ((predicted_velocity - target_velocity) * velocity_scale.clone()).powf_scalar(2.0);
+        position_rmse_per_step.push(position_squared.clone().mean().into_scalar::<f32>().sqrt());
+        velocity_rmse_per_step.push(velocity_squared.clone().mean().into_scalar::<f32>().sqrt());
+        if step + 1 == num_steps {
+            final_position_rmse_per_window = per_window_rmse(position_squared)?;
+            final_velocity_rmse_per_window = per_window_rmse(velocity_squared)?;
+        }
+    }
+
+    let predicted_trajectory = Tensor::stack::<3>(predicted_states, 1);
+    let metrics = RolloutMetrics {
+        num_steps,
+        final_position_rmse: *position_rmse_per_step
+            .last()
+            .ok_or_else(|| anyhow::anyhow!("No position rollout metrics produced"))?,
+        final_velocity_rmse: *velocity_rmse_per_step
+            .last()
+            .ok_or_else(|| anyhow::anyhow!("No velocity rollout metrics produced"))?,
+        position_rmse_per_step,
+        velocity_rmse_per_step,
+        num_samples: batch_size,
+        final_position_rmse_per_window,
+        final_velocity_rmse_per_window,
+    };
+    Ok((predicted_trajectory, metrics))
+}
+
+/// Physics-compliance diagnostics for a predicted rollout.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PhysicsComplianceMetrics {
+    pub evaluated_states: usize,
+    pub penetration_count: usize,
+    pub max_penetration_depth_m: f32,
+    pub energy_increase_windows: usize,
+    pub mean_absolute_relative_energy_drift: f32,
+    pub mean_signed_relative_energy_change: f32,
+}
+
+/// Evaluate ground penetration and initial-to-final mechanical-energy drift.
+pub fn evaluate_physics_compliance(
+    initial_states: Tensor<2>,
+    predicted_trajectory: Tensor<3>,
+    scales: RolloutScales,
+    ground_level: f32,
+) -> Result<PhysicsComplianceMetrics> {
+    let initial_shape = initial_states.shape().dims::<2>();
+    let trajectory_shape = predicted_trajectory.shape().dims::<3>();
+    if initial_shape[0] != trajectory_shape[0]
+        || initial_shape[1] != 13
+        || trajectory_shape[2] != 13
+        || trajectory_shape[1] == 0
+    {
+        anyhow::bail!(
+            "Invalid compliance shapes: initial={initial_shape:?}, trajectory={trajectory_shape:?}"
+        );
+    }
+
+    let initial = initial_states
+        .to_data()
+        .try_to_vec::<f32>()
+        .map_err(|error| anyhow::anyhow!("Failed to read initial states: {error}"))?;
+    let trajectory = predicted_trajectory
+        .to_data()
+        .try_to_vec::<f32>()
+        .map_err(|error| anyhow::anyhow!("Failed to read predicted trajectory: {error}"))?;
+    let batch_size = trajectory_shape[0];
+    let steps = trajectory_shape[1];
+    let physical = |normalized: f32, feature: usize| {
+        normalized * scales.feature_std[feature] + scales.feature_mean[feature]
+    };
+    let energy = |state: &[f32]| {
+        let velocity = [
+            physical(state[3], 3),
+            physical(state[4], 4),
+            physical(state[5], 5),
+        ];
+        let gravity = [
+            physical(state[6], 6),
+            physical(state[7], 7),
+            physical(state[8], 8),
+        ];
+        let mass = physical(state[9], 9).max(f32::EPSILON);
+        let height = (physical(state[2], 2) - ground_level).max(0.0);
+        let speed_squared = velocity.iter().map(|value| value * value).sum::<f32>();
+        let gravity_magnitude = gravity.iter().map(|value| value * value).sum::<f32>().sqrt();
+        0.5 * mass * speed_squared + mass * gravity_magnitude * height
+    };
+
+    let mut penetration_count = 0;
+    let mut max_penetration_depth_m = 0.0_f32;
+    let mut energy_increase_windows = 0;
+    let mut absolute_energy_drift_sum = 0.0_f32;
+    let mut signed_energy_change_sum = 0.0_f32;
+    for sample in 0..batch_size {
+        for step in 0..steps {
+            let offset = (sample * steps + step) * 13;
+            let z = physical(trajectory[offset + 2], 2);
+            if z < ground_level {
+                penetration_count += 1;
+                max_penetration_depth_m = max_penetration_depth_m.max(ground_level - z);
+            }
+        }
+
+        let initial_state = &initial[sample * 13..(sample + 1) * 13];
+        let final_offset = (sample * steps + steps - 1) * 13;
+        let final_state = &trajectory[final_offset..final_offset + 13];
+        let initial_energy = energy(initial_state);
+        let final_energy = energy(final_state);
+        let denominator = initial_energy.abs().max(1e-6);
+        let relative_change = (final_energy - initial_energy) / denominator;
+        absolute_energy_drift_sum += relative_change.abs();
+        signed_energy_change_sum += relative_change;
+        if relative_change > 0.01 {
+            energy_increase_windows += 1;
+        }
+    }
+
+    Ok(PhysicsComplianceMetrics {
+        evaluated_states: batch_size * steps,
+        penetration_count,
+        max_penetration_depth_m,
+        energy_increase_windows,
+        mean_absolute_relative_energy_drift: absolute_energy_drift_sum / batch_size as f32,
+        mean_signed_relative_energy_change: signed_energy_change_sum / batch_size as f32,
+    })
 }

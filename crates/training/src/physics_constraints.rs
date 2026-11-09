@@ -13,16 +13,16 @@
 pub struct PhysicsParams {
     /// Ground level (z coordinate)
     pub ground_level: f64,
-    
+
     /// Coefficient of restitution (bounce)
     pub restitution: f64,
-    
+
     /// Friction coefficient
     pub friction: f64,
-    
+
     /// Gravity vector [x, y, z] (m/s²)
     pub gravity: [f64; 3],
-    
+
     /// Time step (seconds)
     pub dt: f64,
 }
@@ -62,7 +62,7 @@ impl Default for PhysicsParams {
 /// let params = PhysicsParams::default();
 /// let pred_pos = [0.0, 0.0, -0.1];  // Below ground!
 /// let pred_vel = [1.0, 0.0, -5.0];
-/// 
+///
 /// let (pos, vel) = apply_physics_constraints(pred_pos, pred_vel, &params);
 /// assert!(pos[2] >= params.ground_level);  // No penetration
 /// ```
@@ -73,25 +73,25 @@ pub fn apply_physics_constraints(
 ) -> ([f64; 3], [f64; 3]) {
     let mut pos = predicted_pos;
     let mut vel = predicted_vel;
-    
+
     // Check for ground collision
     if pos[2] < params.ground_level {
         // Collision detected - apply response
-        
+
         // 1. Clamp position to ground
         pos[2] = params.ground_level;
-        
+
         // 2. Apply bounce (reverse and scale vertical velocity)
         if vel[2] < 0.0 {
             vel[2] = -vel[2] * params.restitution;
         }
-        
+
         // 3. Apply friction to horizontal velocity
         let friction_factor = 1.0 - params.friction * 0.1; // Damping per collision
         vel[0] *= friction_factor;
         vel[1] *= friction_factor;
     }
-    
+
     (pos, vel)
 }
 
@@ -118,15 +118,11 @@ pub fn is_penetrating_ground(position: [f64; 3], ground_level: f64) -> bool {
 ///
 /// # Returns
 /// - Reflected velocity
-pub fn apply_bounce(
-    velocity: [f64; 3],
-    normal: [f64; 3],
-    restitution: f64,
-) -> [f64; 3] {
+pub fn apply_bounce(velocity: [f64; 3], normal: [f64; 3], restitution: f64) -> [f64; 3] {
     // v' = v - (1 + e) * (v · n) * n
     let vn = dot(velocity, normal);
     let reflect_scale = (1.0 + restitution) * vn;
-    
+
     [
         velocity[0] - reflect_scale * normal[0],
         velocity[1] - reflect_scale * normal[1],
@@ -154,12 +150,7 @@ fn magnitude(v: [f64; 3]) -> f64 {
 ///
 /// # Returns
 /// - Total energy (kinetic + potential) in Joules
-pub fn calculate_energy(
-    mass: f64,
-    velocity: [f64; 3],
-    position: [f64; 3],
-    gravity: f64,
-) -> f64 {
+pub fn calculate_energy(mass: f64, velocity: [f64; 3], position: [f64; 3], gravity: f64) -> f64 {
     let v_mag = magnitude(velocity);
     let kinetic = 0.5 * mass * v_mag * v_mag;
     let potential = mass * gravity * position[2]; // z-height
@@ -193,19 +184,19 @@ where
 {
     let mut trajectory = Vec::with_capacity(num_steps + 1);
     trajectory.push(initial_state);
-    
+
     let mut current_state = initial_state;
-    
+
     for _ in 0..num_steps {
         // Extract current position and velocity (normalized)
         let pos_norm = [current_state[0], current_state[1], current_state[2]];
         let vel_norm = [current_state[3], current_state[4], current_state[5]];
-        
+
         // ML prediction (delta in physical units)
         let delta = model_forward(current_state);
         let delta_pos = [delta[0], delta[1], delta[2]];
         let delta_vel = [delta[3], delta[4], delta[5]];
-        
+
         // Denormalize to physical space
         let pos_physical = [
             pos_norm[0] * position_scale,
@@ -217,7 +208,7 @@ where
             vel_norm[1] * velocity_scale,
             vel_norm[2] * velocity_scale,
         ];
-        
+
         // Apply delta
         let pred_pos = [
             pos_physical[0] + delta_pos[0],
@@ -229,10 +220,10 @@ where
             vel_physical[1] + delta_vel[1],
             vel_physical[2] + delta_vel[2],
         ];
-        
+
         // Apply physics constraints
         let (corrected_pos, corrected_vel) = apply_physics_constraints(pred_pos, pred_vel, params);
-        
+
         // Renormalize
         let new_pos_norm = [
             corrected_pos[0] / position_scale,
@@ -244,7 +235,7 @@ where
             corrected_vel[1] / velocity_scale,
             corrected_vel[2] / velocity_scale,
         ];
-        
+
         // Update state (preserve static features)
         current_state[0] = new_pos_norm[0];
         current_state[1] = new_pos_norm[1];
@@ -253,79 +244,79 @@ where
         current_state[4] = new_vel_norm[1];
         current_state[5] = new_vel_norm[2];
         // Static features (6-12) remain unchanged
-        
+
         trajectory.push(current_state);
     }
-    
+
     trajectory
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_ground_penetration_corrected() {
         let params = PhysicsParams::default();
         let pred_pos = [0.0, 0.0, -0.5]; // Below ground
         let pred_vel = [0.0, 0.0, -5.0]; // Downward
-        
+
         let (pos, vel) = apply_physics_constraints(pred_pos, pred_vel, &params);
-        
+
         // Position clamped to ground
         assert_eq!(pos[2], 0.0);
         // Velocity reversed and scaled by restitution
         assert!(vel[2] > 0.0);
         assert!((vel[2] - 5.0 * 0.7).abs() < 0.01);
     }
-    
+
     #[test]
     fn test_no_correction_above_ground() {
         let params = PhysicsParams::default();
         let pred_pos = [1.0, 2.0, 3.0]; // Above ground
         let pred_vel = [0.5, -0.5, -1.0];
-        
+
         let (pos, vel) = apply_physics_constraints(pred_pos, pred_vel, &params);
-        
+
         // No change when above ground
         assert_eq!(pos, pred_pos);
         assert_eq!(vel, pred_vel);
     }
-    
+
     #[test]
     fn test_penetration_detection() {
         assert!(is_penetrating_ground([0.0, 0.0, -0.1], 0.0));
         assert!(!is_penetrating_ground([0.0, 0.0, 0.1], 0.0));
         assert!(!is_penetrating_ground([0.0, 0.0, 0.0], 0.0)); // Exactly on ground
     }
-    
+
     #[test]
     fn test_bounce_response() {
         let velocity = [0.0, 0.0, -10.0]; // Downward
-        let normal = [0.0, 0.0, 1.0];     // Upward
+        let normal = [0.0, 0.0, 1.0]; // Upward
         let restitution = 0.7;
-        
+
         let reflected = apply_bounce(velocity, normal, restitution);
-        
+
         // Should reverse and scale
         assert!((reflected[2] - 7.0).abs() < 0.01);
         assert_eq!(reflected[0], 0.0);
         assert_eq!(reflected[1], 0.0);
     }
-    
+
     #[test]
     fn test_energy_calculation() {
         let mass = 1.0;
         let velocity = [0.0, 0.0, 0.0];
         let position = [0.0, 0.0, 10.0]; // 10m height
         let gravity = 9.81;
-        
+
         let energy = calculate_energy(mass, velocity, position, gravity);
-        
+
         // Pure potential energy
         assert!((energy - 98.1).abs() < 0.1);
     }
-    
+
     #[test]
     fn test_friction_applied() {
         let params = PhysicsParams {
@@ -334,9 +325,9 @@ mod tests {
         };
         let pred_pos = [0.0, 0.0, -0.1]; // Penetrating
         let pred_vel = [10.0, 5.0, -5.0]; // Fast horizontal
-        
+
         let (_, vel) = apply_physics_constraints(pred_pos, pred_vel, &params);
-        
+
         // Horizontal velocity should be reduced
         assert!(vel[0].abs() < 10.0);
         assert!(vel[1].abs() < 5.0);

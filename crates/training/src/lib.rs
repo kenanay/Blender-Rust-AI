@@ -35,10 +35,13 @@ pub use physics_constraints::{
     PhysicsParams,
 };
 pub use rollout::{
-    autoregressive_rollout, autoregressive_rollout_generic, load_rollout_data,
-    save_rollout_metrics_to_csv, RolloutMetrics, RolloutScales,
+    autoregressive_rollout, autoregressive_rollout_generic,
+    autoregressive_rollout_generic_hybrid, evaluate_physics_compliance, load_rollout_data,
+    load_rollout_windows, load_rollout_windows_with_stride, save_rollout_metrics_to_csv,
+    save_rollout_summary_to_csv, save_rollout_window_metrics_to_csv, DistributionSummary,
+    PhysicsComplianceMetrics, RolloutMetrics, RolloutScales, RolloutWindow,
 };
-pub use scheduler::{CosineAnnealingLR, ConstantLR, LRScheduler, StepLR};
+pub use scheduler::{ConstantLR, CosineAnnealingLR, LRScheduler, StepLR};
 pub use smoke_test::{run_smoke_test, save_training_history_to_csv};
 pub use smoke_test_resnet::run_smoke_test_resnet;
 pub use train_multistep::{train_multistep_resnet, MultiStepConfig};

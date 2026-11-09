@@ -10,22 +10,22 @@ use schema::SimulationRecord;
 pub struct CollisionEvent {
     /// Frame number where collision occurred
     pub frame: u32,
-    
+
     /// Time in seconds
     pub time_s: f64,
-    
+
     /// Position at collision (m)
     pub position: [f64; 3],
-    
+
     /// Velocity before collision (m/s)
     pub velocity_before: [f64; 3],
-    
+
     /// Velocity after collision (m/s)
     pub velocity_after: [f64; 3],
-    
+
     /// Magnitude of velocity change (m/s)
     pub velocity_change: f64,
-    
+
     /// Effective restitution coefficient (|vz_after| / |vz_before|)
     pub restitution_effective: f64,
 }
@@ -35,13 +35,13 @@ pub struct CollisionEvent {
 pub struct CollisionDetectionParams {
     /// Minimum vertical velocity change to count as collision (m/s)
     pub velocity_threshold: f64,
-    
+
     /// Maximum height to consider for ground collision (m)
     pub ground_level: f64,
-    
+
     /// Minimum downward velocity before collision (m/s)
     pub min_velocity_before: f64,
-    
+
     /// Minimum upward velocity after collision (m/s)
     pub min_velocity_after: f64,
 }
@@ -50,9 +50,9 @@ impl Default for CollisionDetectionParams {
     fn default() -> Self {
         Self {
             velocity_threshold: 5.0,   // 5 m/s change
-            ground_level: 0.2,          // 20cm above ground
-            min_velocity_before: -1.0,  // At least 1 m/s downward
-            min_velocity_after: 1.0,    // At least 1 m/s upward
+            ground_level: 0.2,         // 20cm above ground
+            min_velocity_before: -1.0, // At least 1 m/s downward
+            min_velocity_after: 1.0,   // At least 1 m/s upward
         }
     }
 }
@@ -86,26 +86,26 @@ pub fn detect_collisions(
     if records.len() < 3 {
         return Vec::new();
     }
-    
+
     let mut collisions = Vec::new();
-    
+
     for i in 1..records.len() - 1 {
         let prev = &records[i - 1];
         let curr = &records[i];
         let next = &records[i + 1];
-        
+
         // Extract vertical components
         let z_pos = curr.position_m[2];
         let vz_before = prev.velocity_m_s[2];
         let vz_after = next.velocity_m_s[2];
-        
+
         // Check for bounce: velocity reversal near ground
         if z_pos < params.ground_level
             && vz_before < params.min_velocity_before
             && vz_after > params.min_velocity_after
         {
             let delta_vz = (vz_after - vz_before).abs();
-            
+
             if delta_vz >= params.velocity_threshold {
                 // Calculate effective restitution
                 let restitution = if vz_before != 0.0 {
@@ -113,7 +113,7 @@ pub fn detect_collisions(
                 } else {
                     0.0
                 };
-                
+
                 let event = CollisionEvent {
                     frame: curr.frame,
                     time_s: curr.time_s,
@@ -123,12 +123,12 @@ pub fn detect_collisions(
                     velocity_change: delta_vz,
                     restitution_effective: restitution,
                 };
-                
+
                 collisions.push(event);
             }
         }
     }
-    
+
     collisions
 }
 
@@ -185,7 +185,7 @@ pub fn calculate_energy(mass: f64, velocity: [f64; 3], height: f64, gravity: f64
 mod tests {
     use super::*;
     use schema::{CoordinateSystem, DataSource, SCHEMA_VERSION};
-    
+
     fn create_test_record(frame: u32, time_s: f64, z: f64, vz: f64) -> SimulationRecord {
         SimulationRecord {
             schema_version: SCHEMA_VERSION.to_string(),
@@ -204,27 +204,33 @@ mod tests {
             source: DataSource::Analytic,
         }
     }
-    
+
     #[test]
     fn test_detect_simple_bounce() {
         let records = vec![
-            create_test_record(0, 0.0, 0.5, -5.0),   // Before collision
+            create_test_record(0, 0.0, 0.5, -5.0),    // Before collision
             create_test_record(1, 0.016, 0.15, -8.0), // At collision
             create_test_record(2, 0.033, 0.3, 3.0),   // After collision
         ];
-        
+
         let params = CollisionDetectionParams::default();
         let collisions = detect_collisions(&records, &params);
-        
+
         assert_eq!(collisions.len(), 1, "Should detect one collision");
         assert_eq!(collisions[0].frame, 1);
         // velocity_change = |vz_after - vz_before| = |3.0 - (-5.0)| = 8.0
         // (not from middle frame, from prev and next)
-        println!("Detected velocity_change: {}", collisions[0].velocity_change);
-        assert!(collisions[0].velocity_change >= 5.0, "Should exceed threshold");
+        println!(
+            "Detected velocity_change: {}",
+            collisions[0].velocity_change
+        );
+        assert!(
+            collisions[0].velocity_change >= 5.0,
+            "Should exceed threshold"
+        );
         assert!(collisions[0].restitution_effective > 0.3);
     }
-    
+
     #[test]
     fn test_no_collision_above_ground() {
         let records = vec![
@@ -232,32 +238,32 @@ mod tests {
             create_test_record(1, 0.016, 1.9, -5.2),
             create_test_record(2, 0.033, 1.8, -5.4),
         ];
-        
+
         let params = CollisionDetectionParams::default();
         let collisions = detect_collisions(&records, &params);
-        
+
         assert_eq!(collisions.len(), 0);
     }
-    
+
     #[test]
     fn test_ground_penetration() {
         assert!(is_ground_penetration([0.0, 0.0, -0.1], 0.0));
         assert!(!is_ground_penetration([0.0, 0.0, 0.1], 0.0));
     }
-    
+
     #[test]
     fn test_at_rest() {
         assert!(is_at_rest([0.1, 0.1, 0.0], [0.0, 0.0, 0.2], 0.5, 1.0));
         assert!(!is_at_rest([2.0, 0.0, 0.0], [0.0, 0.0, 0.2], 0.5, 1.0));
         assert!(!is_at_rest([0.1, 0.1, 0.0], [0.0, 0.0, 2.0], 0.5, 1.0));
     }
-    
+
     #[test]
     fn test_energy_calculation() {
         // Object at 5m height, zero velocity
         let energy = calculate_energy(1.0, [0.0, 0.0, 0.0], 5.0, 9.81);
         assert!((energy - 49.05).abs() < 0.01); // ~49J potential
-        
+
         // Object at ground with 10 m/s velocity
         let energy = calculate_energy(1.0, [0.0, 0.0, 10.0], 0.0, 9.81);
         assert!((energy - 50.0).abs() < 0.01); // 50J kinetic

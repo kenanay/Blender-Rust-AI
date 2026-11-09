@@ -60,7 +60,10 @@ pub fn run_smoke_test_resnet(
     let mut trainer = PhysicsResNetTrainer::new(config, device);
     trainer.init_optimizer();
 
-    println!("  Model parameters: {:?}", model::PhysicsResNet::num_params());
+    println!(
+        "  Model parameters: {:?}",
+        model::PhysicsResNet::num_params()
+    );
 
     // Training loop
     println!("\nStarting training...");
@@ -155,10 +158,7 @@ pub fn run_smoke_test_resnet(
     // Finalize
     if best_model_saved {
         if let Some(ref path) = model_save_path {
-            println!(
-                "\n✅ Best model saved to: {}",
-                path.as_ref().display()
-            );
+            println!("\n✅ Best model saved to: {}", path.as_ref().display());
             println!("   Best val loss: {:.6}", trainer.best_val_loss);
         }
     }

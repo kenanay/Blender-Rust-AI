@@ -13,13 +13,13 @@ use std::path::Path;
 pub struct MultiStepConfig {
     /// Base training config
     pub base_config: TrainingConfig,
-    
+
     /// Rollout length for multi-step loss
     pub rollout_steps: usize,
-    
+
     /// Use weighted loss (emphasize later steps)
     pub use_weighted_loss: bool,
-    
+
     /// Weight growth factor (for exponential weights)
     pub weight_factor: f32,
 }
@@ -34,7 +34,7 @@ impl MultiStepConfig {
             weight_factor: 1.5,
         }
     }
-    
+
     /// Stage 5.4: 10-step rollout training
     pub fn ten_step() -> Self {
         Self {
@@ -44,7 +44,7 @@ impl MultiStepConfig {
             weight_factor: 1.5,
         }
     }
-    
+
     /// Curriculum learning: start with short rollouts
     pub fn curriculum_start() -> Self {
         Self {
@@ -54,13 +54,13 @@ impl MultiStepConfig {
             weight_factor: 1.0,
         }
     }
-    
+
     /// Debug: 3-step with only 10 epochs for quick testing
     pub fn debug_three_step() -> Self {
         let mut config = TrainingConfig::smoke_test();
         config.max_epochs = 10;
         config.patience = 20;
-        
+
         Self {
             base_config: config,
             rollout_steps: 3,
@@ -99,65 +99,59 @@ pub fn train_multistep_resnet(
     println!("  Learning Rate: {}", config.base_config.learning_rate);
     println!("  Max Epochs: {}", config.base_config.max_epochs);
     println!("  Patience: {}", config.base_config.patience);
-    
+
     // Load normalization stats
-    let norm_stats = NormalizationStats::load_json(&stats_path)
-        .context("Failed to load normalization stats")?;
+    let norm_stats =
+        NormalizationStats::load_json(&stats_path).context("Failed to load normalization stats")?;
     let scales = RolloutScales::from_normalization_stats(&norm_stats)?;
-    
+
     // Load rollout data (sequences)
     println!("\nLoading sequential data...");
-    let (train_initial, train_sequences, _) = load_rollout_data(
-        &train_parquet,
-        &device,
-        config.rollout_steps,
-    )?;
-    
-    let (val_initial, val_sequences, _) = load_rollout_data(
-        &val_parquet,
-        &device,
-        config.rollout_steps,
-    )?;
-    
+    let (train_initial, train_sequences, _) =
+        load_rollout_data(&train_parquet, &device, config.rollout_steps)?;
+
+    let (val_initial, val_sequences, _) =
+        load_rollout_data(&val_parquet, &device, config.rollout_steps)?;
+
     let n_train = train_initial.shape().dims::<2>()[0];
     let n_val = val_initial.shape().dims::<2>()[0];
-    
+
     println!("  Train sequences: {}", n_train);
     println!("  Val sequences: {}", n_val);
     println!("  Train sequence shape: {:?}", train_sequences.shape());
     println!("  Val sequence shape: {:?}", val_sequences.shape());
-    
+
     // Initialize trainer
     println!("\nInitializing ResNet model and optimizer...");
     let mut trainer = PhysicsResNetTrainer::new(config.base_config.clone(), device);
     trainer.init_optimizer();
-    
+
     println!("  Model parameters: {}", model::PhysicsResNet::num_params());
-    
+
     // Prepare weights if needed
     let weights = if config.use_weighted_loss {
         crate::exponential_weights(config.rollout_steps, config.weight_factor)
     } else {
         vec![1.0; config.rollout_steps]
     };
-    
+
     // Prepare step weights
     let step_weights = if config.use_weighted_loss {
         Some(weights.clone())
     } else {
         None
     };
-    
+
     // Convert scale arrays to scalars (use mean of components)
     let position_scale = (scales.position[0] + scales.position[1] + scales.position[2]) / 3.0;
     let velocity_scale = (scales.velocity[0] + scales.velocity[1] + scales.velocity[2]) / 3.0;
-    
+
     // Training loop
     println!("\nStarting multi-step training...");
     let mut history = Vec::new();
     let mut best_val_loss = f32::INFINITY;
     let mut epochs_without_improvement = 0;
-    
+
     for epoch in 0..config.base_config.max_epochs {
         // Training phase - multi-step rollout loss
         let train_loss = trainer.train_multistep_batch(
@@ -168,7 +162,7 @@ pub fn train_multistep_resnet(
             velocity_scale,
             step_weights.clone(),
         );
-        
+
         // Validation phase
         let val_loss = trainer.val_multistep_batch(
             val_initial.clone(),
@@ -178,7 +172,7 @@ pub fn train_multistep_resnet(
             velocity_scale,
             step_weights.clone(),
         );
-        
+
         // Log progress
         println!(
             "Epoch {:3} | Train Loss: {:.6} | Val Loss: {:.6}",
@@ -186,22 +180,24 @@ pub fn train_multistep_resnet(
             train_loss,
             val_loss
         );
-        
+
         // Check for improvement
         let is_best = val_loss < best_val_loss;
         if is_best {
             best_val_loss = val_loss;
             epochs_without_improvement = 0;
-            
+
             // Save best model
             if let Some(save_path) = model_save_path.as_ref() {
-                trainer.save_model(save_path).context("Failed to save model")?;
+                trainer
+                    .save_model(save_path)
+                    .context("Failed to save model")?;
                 println!("  ✓ Saved new best model (val_loss: {:.6})", val_loss);
             }
         } else {
             epochs_without_improvement += 1;
         }
-        
+
         // Record metrics
         let metrics = TrainingMetrics {
             epoch: epoch + 1,
@@ -209,7 +205,7 @@ pub fn train_multistep_resnet(
             val_loss: Some(val_loss),
         };
         history.push(metrics);
-        
+
         // Early stopping check
         if epochs_without_improvement >= config.base_config.patience {
             println!(
@@ -219,10 +215,10 @@ pub fn train_multistep_resnet(
             break;
         }
     }
-    
+
     println!("\n=== Multi-Step Training Complete ===");
     println!("Best validation loss: {:.6}", best_val_loss);
     println!("Total epochs: {}", history.len());
-    
+
     Ok(history)
 }

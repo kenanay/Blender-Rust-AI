@@ -1,6 +1,8 @@
 use anyhow::{Context, Result};
 use ingest::{calculate_stats, JsonlReader};
+use std::collections::BTreeSet;
 use std::env;
+use std::io::Write;
 use std::path::Path;
 use validation::validate_all;
 
@@ -56,7 +58,10 @@ fn main() -> Result<()> {
         "rollout" => {
             if args.len() < 4 {
                 eprintln!("Hata: Model yolu ve adım sayısı gerekli");
-                eprintln!("Kullanım: {} rollout <model_path> <steps> [--hybrid]", args[0]);
+                eprintln!(
+                    "Kullanım: {} rollout <model_path> <steps> [--hybrid] [--stride N]",
+                    args[0]
+                );
                 eprintln!(
                     "Örnek: {} rollout output/runs/<run_id>/best_model.bin 30",
                     args[0]
@@ -68,8 +73,18 @@ fn main() -> Result<()> {
                 eprintln!("Hata: Geçersiz adım sayısı: {}", args[3]);
                 std::process::exit(1);
             });
-            let hybrid = args.get(4).map(|s| s.as_str()) == Some("--hybrid");
-            rollout_command(&args[2], steps, hybrid)
+            let (hybrid, stride) = parse_rollout_options(&args[4..])?;
+            rollout_command(&args[2], steps, hybrid, stride).map(|_| ())
+        }
+        "rollout-suite" => {
+            if args.len() < 3 {
+                anyhow::bail!(
+                    "Kullanım: {} rollout-suite <model_path> [--hybrid] [--stride N]",
+                    args[0]
+                );
+            }
+            let (hybrid, stride) = parse_rollout_options(&args[3..])?;
+            rollout_suite_command(&args[2], hybrid, stride)
         }
         "help" | "--help" | "-h" => {
             print_usage();
@@ -99,7 +114,9 @@ fn print_usage() {
     println!("  train-long [run_dir]      ResNet long training (1000 epochs + cosine LR)");
     println!("  train-multistep [run_dir] Multi-step training for drift reduction (5-step)");
     println!("  evaluate <model_path>     Eğitilmiş modeli test setinde değerlendirir");
-    println!("  rollout <model_path> <steps>  Multi-step rollout evaluation (10/30/60)");
+    println!("  rollout <model> <steps> [options]  Sliding-window rollout evaluation");
+    println!("  rollout-suite <model> [options]    Run 10/30/60-step evaluations");
+    println!("    options: --hybrid --stride N");
     println!("  help                      Bu yardım mesajını gösterir");
     println!();
     println!("ÖRNEKLER:");
@@ -339,7 +356,7 @@ fn train_resnet_command(explicit_run_dir: Option<&Path>) -> Result<()> {
 fn train_extended_command(explicit_run_dir: Option<&Path>) -> Result<()> {
     use burn::tensor::Device;
     use experiment::{resolve_existing_run_dir, ExperimentManifest, TrainingConfigRecord};
-    use training::{train_resnet_full, save_training_history_to_csv, TrainingConfig};
+    use training::{save_training_history_to_csv, train_resnet_full, TrainingConfig};
 
     println!("🔥 Starting ResNet Extended Training (500 epochs)\n");
 
@@ -416,7 +433,7 @@ fn train_extended_command(explicit_run_dir: Option<&Path>) -> Result<()> {
 fn train_long_command(explicit_run_dir: Option<&Path>) -> Result<()> {
     use burn::tensor::Device;
     use experiment::{resolve_existing_run_dir, ExperimentManifest, TrainingConfigRecord};
-    use training::{train_resnet_full, save_training_history_to_csv, TrainingConfig};
+    use training::{save_training_history_to_csv, train_resnet_full, TrainingConfig};
 
     println!("🔥 Starting ResNet Long Training (1000 epochs)\n");
 
@@ -493,7 +510,7 @@ fn train_long_command(explicit_run_dir: Option<&Path>) -> Result<()> {
 fn train_quick_command(explicit_run_dir: Option<&Path>) -> Result<()> {
     use burn::tensor::Device;
     use experiment::{resolve_existing_run_dir, ExperimentManifest, TrainingConfigRecord};
-    use training::{train_resnet_full, save_training_history_to_csv, TrainingConfig};
+    use training::{save_training_history_to_csv, train_resnet_full, TrainingConfig};
 
     println!("🔥 Starting ResNet Quick Training (20 epochs)\n");
 
@@ -570,39 +587,37 @@ fn train_quick_command(explicit_run_dir: Option<&Path>) -> Result<()> {
 fn train_multistep_command(explicit_run_dir: Option<&Path>) -> Result<()> {
     use burn::tensor::Device;
     use experiment::{resolve_existing_run_dir, ExperimentManifest, TrainingConfigRecord};
-    use training::{
-        save_training_history_to_csv, train_multistep_resnet, MultiStepConfig,
-    };
+    use training::{save_training_history_to_csv, train_multistep_resnet, MultiStepConfig};
 
     println!("🔥 Starting Multi-Step ResNet Training (Drift Reduction)\n");
 
     let run_dir = resolve_existing_run_dir(explicit_run_dir)?;
     let mut manifest = ExperimentManifest::load(&run_dir)?;
     manifest.verify_contract()?;
-    
+
     if manifest.artifacts.contains_key("model") {
         anyhow::bail!(
             "Experiment '{}' is already trained. Create a new run directory instead of overwriting its model.",
             manifest.experiment_id
         );
     }
-    
+
     let train_path = manifest.verify_artifact("train_data", &run_dir)?;
     let val_path = manifest.verify_artifact("validation_data", &run_dir)?;
     let stats_path = manifest.verify_artifact("normalization_stats", &run_dir)?;
     let model_path = run_dir.join("best_model.bin");
     let history_path = run_dir.join("training_history.csv");
-    
+
     println!("Experiment: {}", manifest.experiment_id);
 
     // Use CPU with autodiff enabled
     let device = Device::default();
     device.seed(manifest.model_seed);
     let device = device.autodiff();
-    
+
     // Use 3-step debug configuration for quick testing
     let config = MultiStepConfig::debug_three_step();
-    
+
     println!("\n=== Multi-Step Training Configuration ===");
     println!("Rollout Steps: {}", config.rollout_steps);
     println!("Weighted Loss: {}", config.use_weighted_loss);
@@ -620,7 +635,7 @@ fn train_multistep_command(explicit_run_dir: Option<&Path>) -> Result<()> {
         Some(&model_path),
     )
     .context("Multi-step ResNet training failed")?;
-    
+
     save_training_history_to_csv(&history, &history_path)?;
 
     manifest.training_config = Some(TrainingConfigRecord {
@@ -689,9 +704,14 @@ fn evaluate_command(model_path: &str) -> Result<()> {
 
     // Parse architecture and load model
     let device = Device::default();
-    let architecture = ModelArchitecture::from_str(&manifest.model_architecture)
-        .with_context(|| format!("Invalid model architecture: {}", manifest.model_architecture))?;
-    
+    let architecture =
+        ModelArchitecture::from_str(&manifest.model_architecture).with_context(|| {
+            format!(
+                "Invalid model architecture: {}",
+                manifest.model_architecture
+            )
+        })?;
+
     let model = PhysicsModel::load(architecture, &verified_model, &device)
         .context("Failed to load model")?;
 
@@ -741,16 +761,39 @@ fn evaluate_command(model_path: &str) -> Result<()> {
     Ok(())
 }
 
-fn rollout_command(model_path: &str, num_steps: usize, hybrid: bool) -> Result<()> {
+#[derive(Debug)]
+struct RolloutCommandSummary {
+    mode: &'static str,
+    steps: usize,
+    stride: usize,
+    window_count: usize,
+    simulation_count: usize,
+    object_trajectory_count: usize,
+    global_position_rmse: f32,
+    drift_factor: f32,
+    position: training::DistributionSummary,
+    velocity: training::DistributionSummary,
+    compliance: training::PhysicsComplianceMetrics,
+}
+
+fn rollout_command(
+    model_path: &str,
+    num_steps: usize,
+    hybrid: bool,
+    stride: usize,
+) -> Result<RolloutCommandSummary> {
     use burn::tensor::Device;
     use experiment::{run_dir_from_model, ExperimentManifest};
     use training::{
-        autoregressive_rollout_generic, load_rollout_data, save_rollout_metrics_to_csv,
-        ModelArchitecture, PhysicsModel, RolloutScales,
+        autoregressive_rollout_generic, autoregressive_rollout_generic_hybrid,
+        evaluate_physics_compliance, load_rollout_windows_with_stride,
+        save_rollout_metrics_to_csv, save_rollout_summary_to_csv,
+        save_rollout_window_metrics_to_csv, ModelArchitecture, PhysicsModel, RolloutScales,
     };
 
     println!("🔄 Multi-Step Rollout Evaluation\n");
     println!("Rollout length: {} steps", num_steps);
+    println!("Window stride: {} frame(s)", stride);
     if hybrid {
         println!("Mode: HYBRID (ML + Physics Constraints) ✨");
     } else {
@@ -772,9 +815,14 @@ fn rollout_command(model_path: &str, num_steps: usize, hybrid: bool) -> Result<(
 
     // Parse architecture and load model
     let device = Device::default();
-    let architecture = ModelArchitecture::from_str(&manifest.model_architecture)
-        .with_context(|| format!("Invalid model architecture: {}", manifest.model_architecture))?;
-    
+    let architecture =
+        ModelArchitecture::from_str(&manifest.model_architecture).with_context(|| {
+            format!(
+                "Invalid model architecture: {}",
+                manifest.model_architecture
+            )
+        })?;
+
     let model = PhysicsModel::load(architecture, &verified_model, &device)
         .context("Failed to load model")?;
 
@@ -782,11 +830,23 @@ fn rollout_command(model_path: &str, num_steps: usize, hybrid: bool) -> Result<(
 
     // Load rollout data
     println!("Loading sequential data for rollout...");
-    let (initial_states, ground_truth_trajs, actual_lengths) =
-        load_rollout_data(&test_path, &device, num_steps).context("Failed to load rollout data")?;
+    let (initial_states, ground_truth_trajs, windows) =
+        load_rollout_windows_with_stride(&test_path, &device, num_steps, stride)
+            .context("Failed to load rollout data")?;
 
-    let num_sequences = actual_lengths.len();
-    println!("  Sequences found: {}", num_sequences);
+    let simulation_count = windows
+        .iter()
+        .map(|window| window.simulation_id.as_str())
+        .collect::<BTreeSet<_>>()
+        .len();
+    let object_trajectory_count = windows
+        .iter()
+        .map(|window| (window.simulation_id.as_str(), window.object_id.as_str()))
+        .collect::<BTreeSet<_>>()
+        .len();
+    println!("  Windows found: {}", windows.len());
+    println!("  Simulations: {}", simulation_count);
+    println!("  Object trajectories: {}", object_trajectory_count);
     println!("  Rollout length: {} steps\n", num_steps);
 
     // Run rollout
@@ -794,35 +854,118 @@ fn rollout_command(model_path: &str, num_steps: usize, hybrid: bool) -> Result<(
     let normalization_stats = dataset::NormalizationStats::load_json(&stats_path)
         .context("Failed to load normalization statistics")?;
     let scales = RolloutScales::from_normalization_stats(&normalization_stats)?;
-    let (_predicted_traj, metrics) = autoregressive_rollout_generic(
-        &model,
-        initial_states,
-        ground_truth_trajs,
-        num_steps,
-        scales,
-    )
+    let initial_for_compliance = initial_states.clone();
+    let (predicted_trajectory, metrics) = if hybrid {
+        autoregressive_rollout_generic_hybrid(
+            &model,
+            initial_states,
+            ground_truth_trajs,
+            num_steps,
+            scales,
+            0.0,
+        )
+    } else {
+        autoregressive_rollout_generic(
+            &model,
+            initial_states,
+            ground_truth_trajs,
+            num_steps,
+            scales,
+        )
+    }
     .context("Rollout failed")?;
+    let compliance = evaluate_physics_compliance(
+        initial_for_compliance,
+        predicted_trajectory,
+        scales,
+        0.0,
+    )?;
 
     println!("\n{}", metrics);
+    println!("Physics Compliance:");
+    println!(
+        "  Ground penetrations: {} / {} states (max {:.6} m)",
+        compliance.penetration_count,
+        compliance.evaluated_states,
+        compliance.max_penetration_depth_m
+    );
+    println!(
+        "  Energy-increase windows: {} / {}",
+        compliance.energy_increase_windows,
+        windows.len()
+    );
+    println!(
+        "  Mean |relative energy drift|: {:.3}%",
+        compliance.mean_absolute_relative_energy_drift * 100.0
+    );
 
     // Save metrics
-    let metrics_path = run_dir.join(format!("rollout_{}_steps.csv", num_steps));
+    let mode = if hybrid { "hybrid" } else { "ml" };
+    let prefix = if hybrid {
+        format!("rollout_hybrid_{num_steps}")
+    } else {
+        format!("rollout_{num_steps}")
+    };
+    let metrics_path = run_dir.join(format!("{prefix}_steps.csv"));
+    let windows_path = run_dir.join(format!("{prefix}_windows.csv"));
+    let summary_path = run_dir.join(format!("{prefix}_summary.csv"));
+    let compliance_path = run_dir.join(format!("{prefix}_physics_compliance.csv"));
 
     save_rollout_metrics_to_csv(&metrics, num_steps, &metrics_path)
         .context("Failed to save metrics")?;
+    save_rollout_window_metrics_to_csv(&metrics, &windows, &windows_path)
+        .context("Failed to save window metrics")?;
+    save_rollout_summary_to_csv(&metrics, &windows, stride, &summary_path)
+        .context("Failed to save rollout summary")?;
+    let mut compliance_file = std::fs::File::create(&compliance_path)?;
+    writeln!(
+        compliance_file,
+        "mode,rollout_steps,stride,windows,evaluated_states,penetration_count,max_penetration_depth_m,energy_increase_windows,mean_absolute_relative_energy_drift,mean_signed_relative_energy_change"
+    )?;
+    writeln!(
+        compliance_file,
+        "{mode},{num_steps},{stride},{},{},{},{:.9},{},{:.9},{:.9}",
+        windows.len(),
+        compliance.evaluated_states,
+        compliance.penetration_count,
+        compliance.max_penetration_depth_m,
+        compliance.energy_increase_windows,
+        compliance.mean_absolute_relative_energy_drift,
+        compliance.mean_signed_relative_energy_change,
+    )?;
+    compliance_file.sync_all()?;
 
-    let artifact_name = format!("rollout_{num_steps}_metrics");
-    manifest.record_artifact(&artifact_name, &run_dir, &metrics_path)?;
+    manifest.record_artifact(&format!("{prefix}_step_metrics"), &run_dir, &metrics_path)?;
+    manifest.record_artifact(&format!("{prefix}_window_metrics"), &run_dir, &windows_path)?;
+    manifest.record_artifact(&format!("{prefix}_summary"), &run_dir, &summary_path)?;
+    manifest.record_artifact(
+        &format!("{prefix}_physics_compliance"),
+        &run_dir,
+        &compliance_path,
+    )?;
     manifest.status = "rollout_evaluated".to_owned();
     manifest.save(&run_dir)?;
 
     println!("\n💾 Rollout metrics saved to: {}", metrics_path.display());
+    println!("💾 Window metrics saved to: {}", windows_path.display());
+    println!(
+        "💾 Distribution summary saved to: {}",
+        summary_path.display()
+    );
+    println!(
+        "💾 Physics compliance saved to: {}",
+        compliance_path.display()
+    );
 
     // Compare with 1-step baseline
-    if !metrics.position_rmse_per_step.is_empty() {
+    let drift_factor = if !metrics.position_rmse_per_step.is_empty() {
         let step1_rmse = metrics.position_rmse_per_step[0];
         let final_rmse = metrics.final_position_rmse;
-        let drift_factor = final_rmse / step1_rmse;
+        let drift_factor = if step1_rmse > 0.0 {
+            final_rmse / step1_rmse
+        } else {
+            f32::INFINITY
+        };
 
         println!("\n📊 Error Accumulation Analysis:");
         println!("  1-step position RMSE:   {:.6} m", step1_rmse);
@@ -836,10 +979,113 @@ fn rollout_command(model_path: &str, num_steps: usize, hybrid: bool) -> Result<(
         } else {
             println!("  ❌ High: Significant error accumulation");
         }
-    }
+        drift_factor
+    } else {
+        f32::NAN
+    };
 
     println!("\n✅ Rollout evaluation complete!");
 
+    Ok(RolloutCommandSummary {
+        mode,
+        steps: num_steps,
+        stride,
+        window_count: windows.len(),
+        simulation_count,
+        object_trajectory_count,
+        global_position_rmse: metrics.final_position_rmse,
+        drift_factor,
+        position: metrics.position_distribution()?,
+        velocity: metrics.velocity_distribution()?,
+        compliance,
+    })
+}
+
+fn parse_rollout_options(arguments: &[String]) -> Result<(bool, usize)> {
+    let mut hybrid = false;
+    let mut stride = 1_usize;
+    let mut index = 0;
+    while index < arguments.len() {
+        match arguments[index].as_str() {
+            "--hybrid" => {
+                hybrid = true;
+                index += 1;
+            }
+            "--stride" => {
+                let value = arguments
+                    .get(index + 1)
+                    .ok_or_else(|| anyhow::anyhow!("--stride requires a positive integer"))?;
+                stride = value
+                    .parse::<usize>()
+                    .with_context(|| format!("Invalid rollout stride: {value}"))?;
+                if stride == 0 {
+                    anyhow::bail!("Rollout stride must be greater than zero");
+                }
+                index += 2;
+            }
+            unknown => anyhow::bail!("Unknown rollout option: {unknown}"),
+        }
+    }
+    Ok((hybrid, stride))
+}
+
+fn rollout_suite_command(model_path: &str, hybrid: bool, stride: usize) -> Result<()> {
+    use experiment::{run_dir_from_model, ExperimentManifest};
+
+    println!("🧪 Rollout Evaluation Suite (10/30/60 steps)\n");
+    let mut summaries = Vec::new();
+    for steps in [10, 30, 60] {
+        summaries.push(rollout_command(model_path, steps, hybrid, stride)?);
+    }
+
+    let run_dir = run_dir_from_model(Path::new(model_path))?;
+    let mode = if hybrid { "hybrid" } else { "ml" };
+    let output_path = run_dir.join(format!("rollout_suite_{mode}_summary.csv"));
+    let mut file = std::fs::File::create(&output_path)?;
+    writeln!(
+        file,
+        "mode,steps,stride,windows,simulations,object_trajectories,global_position_rmse,drift_factor,position_mean,position_median,position_std_dev,position_p90,position_p95,position_max,velocity_mean,velocity_median,velocity_p90,velocity_p95,velocity_max,penetration_count,max_penetration_depth_m,energy_increase_windows,mean_absolute_relative_energy_drift"
+    )?;
+    for summary in &summaries {
+        writeln!(
+            file,
+            "{},{},{},{},{},{},{:.9},{:.9},{:.9},{:.9},{:.9},{:.9},{:.9},{:.9},{:.9},{:.9},{:.9},{:.9},{:.9},{},{:.9},{},{:.9}",
+            summary.mode,
+            summary.steps,
+            summary.stride,
+            summary.window_count,
+            summary.simulation_count,
+            summary.object_trajectory_count,
+            summary.global_position_rmse,
+            summary.drift_factor,
+            summary.position.mean,
+            summary.position.median,
+            summary.position.std_dev,
+            summary.position.p90,
+            summary.position.p95,
+            summary.position.max,
+            summary.velocity.mean,
+            summary.velocity.median,
+            summary.velocity.p90,
+            summary.velocity.p95,
+            summary.velocity.max,
+            summary.compliance.penetration_count,
+            summary.compliance.max_penetration_depth_m,
+            summary.compliance.energy_increase_windows,
+            summary.compliance.mean_absolute_relative_energy_drift,
+        )?;
+    }
+    file.sync_all()?;
+
+    let mut manifest = ExperimentManifest::load(&run_dir)?;
+    manifest.record_artifact(
+        &format!("rollout_suite_{mode}_summary"),
+        &run_dir,
+        &output_path,
+    )?;
+    manifest.status = "rollout_suite_evaluated".to_owned();
+    manifest.save(&run_dir)?;
+    println!("\n✅ Suite summary saved to: {}", output_path.display());
     Ok(())
 }
 
