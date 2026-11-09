@@ -297,3 +297,289 @@ pub fn train_multistep_resnet(
 
     Ok(history)
 }
+
+
+/// Curriculum learning schedule for Stage 7.2
+#[derive(Debug, Clone)]
+pub struct CurriculumPhase {
+    pub rollout_steps: usize,
+    pub epochs: usize,
+    pub learning_rate: f64,
+    pub batch_size: usize,
+}
+
+impl CurriculumPhase {
+    /// Stage 7.2: Full curriculum (90 epochs total)
+    pub fn stage7_curriculum() -> Vec<Self> {
+        vec![
+            Self {
+                rollout_steps: 3,
+                epochs: 20,
+                learning_rate: 5e-4,
+                batch_size: 64,
+            },
+            Self {
+                rollout_steps: 5,
+                epochs: 30,
+                learning_rate: 3e-4,
+                batch_size: 64,
+            },
+            Self {
+                rollout_steps: 7,
+                epochs: 40,
+                learning_rate: 2e-4,
+                batch_size: 48,
+            },
+        ]
+    }
+
+    /// Stage 7.2: Fast curriculum (60 epochs total)
+    pub fn stage7_curriculum_fast() -> Vec<Self> {
+        vec![
+            Self {
+                rollout_steps: 3,
+                epochs: 15,
+                learning_rate: 5e-4,
+                batch_size: 64,
+            },
+            Self {
+                rollout_steps: 5,
+                epochs: 20,
+                learning_rate: 3e-4,
+                batch_size: 64,
+            },
+            Self {
+                rollout_steps: 7,
+                epochs: 25,
+                learning_rate: 2e-4,
+                batch_size: 48,
+            },
+        ]
+    }
+}
+
+/// Train ResNet with curriculum learning (progressive rollout lengths)
+///
+/// Trains model progressively on K=3→5→7 rollouts for better generalization.
+///
+/// # Arguments
+/// - `train_parquet`: Training data path
+/// - `val_parquet`: Validation data path
+/// - `stats_path`: Normalization stats for denormalization
+/// - `device`: Training device
+/// - `base_config`: Base training configuration (will be modified per phase)
+/// - `curriculum`: Curriculum schedule (phases with rollout lengths and epochs)
+/// - `model_save_path`: Where to save best model
+///
+/// # Returns
+/// - Cumulative training history across all phases
+pub fn train_multistep_curriculum(
+    train_parquet: impl AsRef<Path>,
+    val_parquet: impl AsRef<Path>,
+    stats_path: impl AsRef<Path>,
+    device: Device,
+    base_config: TrainingConfig,
+    curriculum: Vec<CurriculumPhase>,
+    model_save_path: Option<impl AsRef<Path>>,
+) -> Result<Vec<TrainingMetrics>> {
+    println!("=== Curriculum Learning: Progressive Multi-Step Training ===");
+    println!("Phases: {} total", curriculum.len());
+    for (idx, phase) in curriculum.iter().enumerate() {
+        println!(
+            "  Phase {}: K={} steps, {} epochs, LR={:.0e}",
+            idx + 1,
+            phase.rollout_steps,
+            phase.epochs,
+            phase.learning_rate
+        );
+    }
+
+    // Load normalization stats (shared across phases)
+    let norm_stats =
+        NormalizationStats::load_json(&stats_path).context("Failed to load normalization stats")?;
+    let scales = RolloutScales::from_normalization_stats(&norm_stats)?;
+
+    let position_scale = (scales.position[0] + scales.position[1] + scales.position[2]) / 3.0;
+    let velocity_scale = (scales.velocity[0] + scales.velocity[1] + scales.velocity[2]) / 3.0;
+
+    // Initialize trainer once
+    println!("\nInitializing ResNet model and optimizer...");
+    let mut trainer = PhysicsResNetTrainer::new(base_config.clone(), device.clone());
+    trainer.init_optimizer();
+    println!("  Model parameters: {}", model::PhysicsResNet::num_params());
+
+    let mut cumulative_history = Vec::new();
+    let mut global_best_val_loss = f32::INFINITY;
+    let mut cumulative_epoch = 0;
+
+    // Iterate through curriculum phases
+    for (phase_idx, phase) in curriculum.iter().enumerate() {
+        println!(
+            "\n{}\n  PHASE {}/{}: K={} Rollout Training\n{}",
+            "=".repeat(60),
+            phase_idx + 1,
+            curriculum.len(),
+            phase.rollout_steps,
+            "=".repeat(60)
+        );
+
+        // Load rollout data for this phase
+        println!("Loading K={} rollout sequences...", phase.rollout_steps);
+        let (train_initial, train_sequences, _) =
+            load_rollout_data(&train_parquet, &device, phase.rollout_steps)?;
+        let (val_initial, val_sequences, _) =
+            load_rollout_data(&val_parquet, &device, phase.rollout_steps)?;
+
+        let n_train = train_initial.shape().dims::<2>()[0];
+        let n_val = val_initial.shape().dims::<2>()[0];
+
+        println!("  Train sequences: {}", n_train);
+        println!("  Val sequences: {}", n_val);
+
+        // Update trainer config for this phase
+        trainer.config.learning_rate = phase.learning_rate;
+        trainer.config.batch_size = phase.batch_size;
+        trainer.config.max_epochs = phase.epochs;
+        
+        // Reinitialize optimizer with new learning rate
+        trainer.init_optimizer();
+
+        // Prepare exponential weights for this rollout length
+        let step_weights = Some(crate::exponential_weights(phase.rollout_steps, 1.5));
+
+        let batch_size = phase.batch_size;
+        let num_train_batches = (n_train + batch_size - 1) / batch_size;
+
+        println!("\nPhase {} Configuration:", phase_idx + 1);
+        println!("  Rollout Steps: {}", phase.rollout_steps);
+        println!("  Learning Rate: {:.0e}", phase.learning_rate);
+        println!("  Batch Size: {}", batch_size);
+        println!("  Batches/Epoch: {}", num_train_batches);
+        println!("  Phase Epochs: {}", phase.epochs);
+
+        println!("\nStarting Phase {} training...", phase_idx + 1);
+
+        let mut phase_best_val_loss = f32::INFINITY;
+        let mut epochs_without_improvement = 0;
+        let patience = 15; // Fixed patience for all phases
+
+        // Training loop for this phase
+        for epoch in 0..phase.epochs {
+            cumulative_epoch += 1;
+
+            // Training phase - mini-batches
+            let mut train_batch_losses = Vec::new();
+            for batch_idx in 0..num_train_batches {
+                let start_idx = batch_idx * batch_size;
+                let end_idx = (start_idx + batch_size).min(n_train);
+
+                if end_idx - start_idx < batch_size / 2 {
+                    continue;
+                }
+
+                let batch_initial =
+                    train_initial.clone().slice([start_idx..end_idx, 0..13]);
+                let batch_sequences = train_sequences
+                    .clone()
+                    .slice([start_idx..end_idx, 0..phase.rollout_steps, 0..13]);
+
+                let batch_loss = trainer.train_multistep_batch(
+                    batch_initial,
+                    batch_sequences,
+                    phase.rollout_steps,
+                    position_scale,
+                    velocity_scale,
+                    step_weights.clone(),
+                );
+
+                train_batch_losses.push(batch_loss);
+            }
+
+            let train_loss =
+                train_batch_losses.iter().sum::<f32>() / train_batch_losses.len() as f32;
+
+            // Validation phase
+            let val_loss = trainer.val_multistep_batch(
+                val_initial.clone(),
+                val_sequences.clone(),
+                phase.rollout_steps,
+                position_scale,
+                velocity_scale,
+                step_weights.clone(),
+            );
+
+            // Log progress
+            println!(
+                "Phase {} Epoch {:3} (Global {:3}) | Train: {:.6} | Val: {:.6}",
+                phase_idx + 1,
+                epoch + 1,
+                cumulative_epoch,
+                train_loss,
+                val_loss
+            );
+
+            // Check for improvement (phase-local best)
+            let is_phase_best = val_loss < phase_best_val_loss;
+            let is_global_best = val_loss < global_best_val_loss;
+
+            if is_phase_best {
+                phase_best_val_loss = val_loss;
+                epochs_without_improvement = 0;
+
+                if is_global_best {
+                    global_best_val_loss = val_loss;
+                    // Save globally best model
+                    if let Some(save_path) = model_save_path.as_ref() {
+                        trainer.save_model(save_path).context("Failed to save model")?;
+                        println!(
+                            "  ✓ Saved new GLOBAL best model (val_loss: {:.6})",
+                            val_loss
+                        );
+                    }
+                } else {
+                    println!("  ✓ Phase best (val_loss: {:.6})", val_loss);
+                }
+            } else {
+                epochs_without_improvement += 1;
+            }
+
+            // Record metrics
+            let metrics = TrainingMetrics {
+                epoch: cumulative_epoch,
+                train_loss,
+                val_loss: Some(val_loss),
+            };
+            cumulative_history.push(metrics);
+
+            // Early stopping (per phase)
+            if epochs_without_improvement >= patience {
+                println!(
+                    "\n⚠️  Phase {} early stopping: {} epochs without improvement",
+                    phase_idx + 1,
+                    patience
+                );
+                break;
+            }
+        }
+
+        println!(
+            "\nPhase {} Complete | Best Val Loss: {:.6}",
+            phase_idx + 1,
+            phase_best_val_loss
+        );
+    }
+
+    println!("\n{}", "=".repeat(60));
+    println!("=== Curriculum Training Complete ===");
+    println!("{}", "=".repeat(60));
+    println!("Total Phases: {}", curriculum.len());
+    println!("Total Epochs: {}", cumulative_epoch);
+    println!("Global Best Val Loss: {:.6}", global_best_val_loss);
+    println!(
+        "Final Model: K={} (Phase {})",
+        curriculum.last().unwrap().rollout_steps,
+        curriculum.len()
+    );
+
+    Ok(cumulative_history)
+}

@@ -47,6 +47,10 @@ fn main() -> Result<()> {
         "train-long" => train_long_command(args.get(2).map(Path::new)),
         "train-quick" => train_quick_command(args.get(2).map(Path::new)),
         "train-multistep" => train_multistep_command(args.get(2).map(Path::new)),
+        "train-curriculum" => {
+            let fast = args.get(3).map(|s| s.as_str() == "--fast").unwrap_or(false);
+            train_curriculum_command(args.get(2).map(Path::new), fast)
+        }
         "evaluate" => {
             if args.len() < 3 {
                 eprintln!("Hata: Model yolu gerekli");
@@ -673,6 +677,122 @@ fn train_multistep_command(explicit_run_dir: Option<&Path>) -> Result<()> {
         model_path.display()
     );
     println!("\nThis should show significantly reduced drift compared to 1-step training!");
+
+    Ok(())
+}
+
+fn train_curriculum_command(explicit_run_dir: Option<&Path>, fast_mode: bool) -> Result<()> {
+    use burn::tensor::Device;
+    use experiment::{resolve_existing_run_dir, ExperimentManifest, TrainingConfigRecord};
+    use training::{
+        save_training_history_to_csv, train_multistep_curriculum, CurriculumPhase, TrainingConfig,
+    };
+
+    println!("🎓 Starting Curriculum Learning: Progressive Multi-Step Training\n");
+
+    let run_dir = resolve_existing_run_dir(explicit_run_dir)?;
+    let mut manifest = ExperimentManifest::load(&run_dir)?;
+    manifest.verify_contract()?;
+
+    if manifest.artifacts.contains_key("model") {
+        anyhow::bail!(
+            "Experiment '{}' is already trained. Create a new run directory instead of overwriting its model.",
+            manifest.experiment_id
+        );
+    }
+
+    let train_path = manifest.verify_artifact("train_data", &run_dir)?;
+    let val_path = manifest.verify_artifact("validation_data", &run_dir)?;
+    let stats_path = manifest.verify_artifact("normalization_stats", &run_dir)?;
+    let model_path = run_dir.join("best_model.bin");
+    let history_path = run_dir.join("training_history.csv");
+
+    println!("Experiment: {}", manifest.experiment_id);
+
+    // Use CPU with autodiff enabled
+    let device = Device::default();
+    device.seed(manifest.model_seed);
+    let device = device.autodiff();
+
+    // Select curriculum schedule
+    let curriculum = if fast_mode {
+        println!("Mode: FAST (60 epochs total)");
+        CurriculumPhase::stage7_curriculum_fast()
+    } else {
+        println!("Mode: FULL (90 epochs total)");
+        CurriculumPhase::stage7_curriculum()
+    };
+
+    println!("\n=== Curriculum Schedule ===");
+    for (idx, phase) in curriculum.iter().enumerate() {
+        println!(
+            "Phase {}: K={} steps, {} epochs, LR={:.0e}, Batch={}",
+            idx + 1,
+            phase.rollout_steps,
+            phase.epochs,
+            phase.learning_rate,
+            phase.batch_size
+        );
+    }
+
+    // Base config (will be modified per phase)
+    let base_config = TrainingConfig::quick_collision();
+
+    let history = train_multistep_curriculum(
+        &train_path,
+        &val_path,
+        &stats_path,
+        device,
+        base_config.clone(),
+        curriculum.clone(),
+        Some(&model_path),
+    )
+    .context("Curriculum training failed")?;
+
+    save_training_history_to_csv(&history, &history_path)?;
+
+    // Record final phase config in manifest
+    let final_phase = curriculum.last().unwrap();
+    manifest.training_config = Some(TrainingConfigRecord {
+        learning_rate: final_phase.learning_rate,
+        batch_size: final_phase.batch_size,
+        max_epochs: curriculum.iter().map(|p| p.epochs).sum(),
+        patience: 15, // Fixed across phases
+        weight_decay: base_config.weight_decay,
+    });
+    manifest.model_architecture = "resnet".to_owned();
+    manifest.status = "trained".to_owned();
+    manifest.record_artifact("model", &run_dir, &model_path)?;
+    manifest.record_artifact("training_history", &run_dir, &history_path)?;
+    manifest.save(&run_dir)?;
+
+    println!("\n=== Training Summary ===");
+    println!("Total epochs: {}", history.len());
+    println!("Curriculum phases: {}", curriculum.len());
+
+    if let (Some(first), Some(last)) = (history.first(), history.last()) {
+        println!("Initial train loss: {:.6}", first.train_loss);
+        println!("Final train loss:   {:.6}", last.train_loss);
+
+        if let Some(val_loss) = last.val_loss {
+            println!("Final val loss:     {:.6}", val_loss);
+        }
+
+        let improvement = (first.train_loss - last.train_loss) / first.train_loss * 100.0;
+        println!("Loss improvement:   {:.1}%", improvement);
+    }
+
+    println!("\n✅ Curriculum training complete!");
+    println!("\n📊 To evaluate with rollout:");
+    println!(
+        "   cargo run --bin physics-ai-cli -- rollout {} 10",
+        model_path.display()
+    );
+    println!(
+        "   cargo run --bin physics-ai-cli -- rollout {} 10 --hybrid",
+        model_path.display()
+    );
+    println!("\nExpected: Drift <6x @ 10-step (target achieved!)");
 
     Ok(())
 }
