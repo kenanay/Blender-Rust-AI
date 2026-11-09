@@ -779,7 +779,7 @@ Prediction Loop:
 Stage 1-4: Data Pipeline + Training     ████████████ 100% ✅
 Stage 5:   Model Optimization            ████████████ 100% ✅
 Stage 6:   Real Physics Integration      ████████████ 100% ✅
-Stage 7:   Advanced Training             ██████████░░  83% (7.1 complete)
+Stage 7:   Advanced Training             ████████████ 100% ✅ (3 sub-stages complete)
 Stage 8:   Extensions                    ░░░░░░░░░░░░   0%
 ──────────────────────────────────────────────────────────────
 Overall Progress:                        ██████████░░  80%
@@ -979,4 +979,99 @@ Overall Progress:                        ██████████░░  8
 ---
 
 *Last Updated: November 9, 2026 - Stages 6 & 7.1 Complete (80% project completion)*
+
+
+
+---
+
+## ✅ Stage 7.2: Curriculum Learning (K=3→5→7) - COMPLETE! ⚠️
+
+**Completion Date:** November 9, 2026 (evening)  
+**Training Time:** 11 hours (60 epochs total: 15+20+25)  
+**Status:** ✅ Complete but **drift worse** than Stage 7.1
+
+**Configuration:**
+- Progressive curriculum: K=3 (15ep) → K=5 (20ep) → K=7 (25ep)
+- Batch sizes: 64 → 64 → 48
+- Learning rates: 5e-4 → 3e-4 → 2e-4 (decreasing)
+- Fast mode (vs full 90 epochs)
+
+**Results:**
+- 10-step drift: **8.05x** (WORSE than Stage 7.1: 7.57x) ❌
+- 30-step drift: **24.46x** (WORSE by 12%) ❌
+- 1-step RMSE: **0.028m** (improved +6.7%) ✅
+- Val loss: **0.0211** (best across all stages) ✅
+- Penetrations: 188 (improved vs 7.1's 270) ✅
+
+**Key Finding:** Curriculum learning did **NOT** help rollout drift!
+- Transfer loss between K=3→5→7 phases outweighed benefits
+- Better 1-step accuracy but worse multi-step stability
+- **Direct K training more effective** than progressive curriculum
+
+---
+
+## ✅ Stage 7.3: Direct K=10 Multi-Step Training - COMPLETE! 🎉
+
+**Completion Date:** November 9, 2026 22:24  
+**Training Time:** 2 hours (45 epochs, early stop)  
+**Status:** ✅ **BEST STAGE 7 RESULT** - 22% drift reduction vs baseline
+
+**Configuration:**
+- Rollout steps: **10** (direct, no curriculum)
+- Batch size: 32 (reduced for K=10 memory)
+- Learning rate: 3e-4 (conservative)
+- Planned: 60 epochs → Actual: 45 (early stop, patience 15)
+
+**Results - Pure ML:**
+- **10-step drift: 7.23x** (best of Stage 7, -4.5% vs 7.1) ✅
+- **30-step drift: 20.68x** (best of Stage 7, -4.9% vs 7.1) ✅
+- **Energy drift: 10.7%** @ 10-step (best, -34% vs 7.1) ✅
+- 1-step RMSE: 0.032m (acceptable tradeoff)
+- Val loss: 0.0276 (higher but better rollout!)
+- Penetrations: 348 (pure ML)
+
+**Results - Hybrid ML+Physics:**
+- 10-step drift: 8.74x
+- Penetrations: **0** (100% elimination) ✅
+- Energy drift: 8.9%
+
+**Stage 7 Overall Achievement:**
+
+| Metric | Baseline (6.3) | Stage 7.3 | Improvement |
+|--------|---------------|-----------|-------------|
+| 10-step drift | 9.32x | **7.23x** | **-22.4%** ✅ |
+| 30-step drift | 26.96x | **20.68x** | **-23.3%** ✅ |
+| Energy (10-step) | 17% | **10.7%** | **-37%** ✅ |
+| Penetrations (hybrid) | 0 | **0** | ✅ Perfect |
+
+**Key Learnings:**
+1. **Direct K=10 > Curriculum**: 7.23x vs 8.05x (-10% better)
+2. **Long-term stability excellent**: 30-step best result across all stages
+3. **Validation loss ≠ rollout drift**: Lower val (0.0211) had worse drift (8.05x)
+4. **Energy conservation implicit**: K=10 learned physics without explicit loss term
+5. **<6x target missed**: 7.23x is 20.5% above target (architectural limit reached)
+
+**Recommendation:** Move to Stage 8 (Ensemble/Hybrid Architecture)
+- Stage 7 goal achieved: multi-step training reduces drift significantly
+- <6x needs ensemble methods or recurrent architecture (LSTM/Transformer)
+- Direct K increase alone insufficient for final 15-20% improvement
+
+---
+
+## 📊 Stage 7 Summary: All Sub-Stages
+
+| Stage | Approach | 10-step Drift | 30-step Drift | Training Time | Best Feature |
+|-------|----------|---------------|---------------|---------------|--------------|
+| 6.3 Baseline | 1-step | 9.32x | 26.96x | - | - |
+| 7.1 (K=5) | Multi-step | 7.57x | 21.74x | 6h | Solid baseline |
+| 7.2 (K=7) | Curriculum | 8.05x ❌ | 24.46x ❌ | 11h | 1-step accuracy |
+| **7.3 (K=10)** | **Direct** | **7.23x** ✅ | **20.68x** ✅ | **2h** | **Best overall** ✅ |
+
+**Stage 7 Status**: ⚠️ **Partial Success**
+- ✅ Drift reduction: -22% vs baseline (major achievement)
+- ✅ Energy conservation: Implicit learning without explicit loss
+- ✅ Penetrations: Hybrid mode 100% elimination
+- ⚠️ <6x target missed: 7.23x achieved (20.5% gap)
+
+**Verdict**: Accept Stage 7.3 results, Stage 8 needed for final improvement.
 
