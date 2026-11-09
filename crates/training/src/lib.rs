@@ -8,6 +8,7 @@ mod evaluation;
 mod metrics;
 mod model_wrapper;
 mod multistep_loss;
+mod physics_constraints;
 mod rollout;
 mod scheduler;
 mod smoke_test;
@@ -28,6 +29,10 @@ pub use metrics::{PhysicsMetrics, TrainingMetrics};
 pub use model_wrapper::{ModelArchitecture, PhysicsModel};
 pub use multistep_loss::{
     exponential_weights, linear_weights, multistep_rollout_loss, weighted_multistep_loss,
+};
+pub use physics_constraints::{
+    apply_physics_constraints, calculate_energy, hybrid_rollout, is_penetrating_ground,
+    PhysicsParams,
 };
 pub use rollout::{
     autoregressive_rollout, autoregressive_rollout_generic, load_rollout_data,

@@ -56,18 +56,20 @@ fn main() -> Result<()> {
         "rollout" => {
             if args.len() < 4 {
                 eprintln!("Hata: Model yolu ve adım sayısı gerekli");
-                eprintln!("Kullanım: {} rollout <model_path> <steps>", args[0]);
+                eprintln!("Kullanım: {} rollout <model_path> <steps> [--hybrid]", args[0]);
                 eprintln!(
                     "Örnek: {} rollout output/runs/<run_id>/best_model.bin 30",
                     args[0]
                 );
+                eprintln!("  --hybrid: Enable physics constraints (Stage 6.4)");
                 std::process::exit(1);
             }
             let steps: usize = args[3].parse().unwrap_or_else(|_| {
                 eprintln!("Hata: Geçersiz adım sayısı: {}", args[3]);
                 std::process::exit(1);
             });
-            rollout_command(&args[2], steps)
+            let hybrid = args.get(4).map(|s| s.as_str()) == Some("--hybrid");
+            rollout_command(&args[2], steps, hybrid)
         }
         "help" | "--help" | "-h" => {
             print_usage();
@@ -739,7 +741,7 @@ fn evaluate_command(model_path: &str) -> Result<()> {
     Ok(())
 }
 
-fn rollout_command(model_path: &str, num_steps: usize) -> Result<()> {
+fn rollout_command(model_path: &str, num_steps: usize, hybrid: bool) -> Result<()> {
     use burn::tensor::Device;
     use experiment::{run_dir_from_model, ExperimentManifest};
     use training::{
@@ -749,6 +751,11 @@ fn rollout_command(model_path: &str, num_steps: usize) -> Result<()> {
 
     println!("🔄 Multi-Step Rollout Evaluation\n");
     println!("Rollout length: {} steps", num_steps);
+    if hybrid {
+        println!("Mode: HYBRID (ML + Physics Constraints) ✨");
+    } else {
+        println!("Mode: Pure ML");
+    }
 
     let requested_model = Path::new(model_path);
     let run_dir = run_dir_from_model(requested_model)?;
