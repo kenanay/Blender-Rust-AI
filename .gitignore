@@ -49,6 +49,6 @@ __pycache__/
 # Sistem
 Thumbs.db
 
-# ML outputs
-output/
-*.bin
+# ML outputs - tracked by Git LFS
+# output/ and *.bin now tracked via Git LFS in .gitattributes
+# Removed from .gitignore to allow LFS tracking

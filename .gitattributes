@@ -1,25 +1,20 @@
 # Auto detect text files and perform LF normalization
 * text=auto
-
 # Rust
 *.rs text eol=lf
 Cargo.toml text eol=lf
 Cargo.lock text eol=lf
-
 # Python
 *.py text eol=lf
-
 # Shell
 *.sh text eol=lf
-
 # Markdown
 *.md text eol=lf
-
 # JSONL (large data files)
 *.jsonl text eol=lf linguist-generated=true
-
 # Parquet (binary)
-*.parquet binary
-
+*.parquet filter=lfs diff=lfs merge=lfs -text
 # Blender
 *.blend binary
+*.bin filter=lfs diff=lfs merge=lfs -text
+output/**/*.csv filter=lfs diff=lfs merge=lfs -text
