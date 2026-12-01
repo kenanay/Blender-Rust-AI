@@ -1,0 +1,1 @@
+/Volumes/KENANAY/Blender-Rust-AI/output/runs/stage6-3-collision
