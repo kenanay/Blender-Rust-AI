@@ -2,8 +2,8 @@
   "manifest_version": 1,
   "experiment_id": "stage8-k10-seed2026",
   "created_unix_s": 1794312000,
-  "updated_unix_s": 1798144236,
-  "status": "trained",
+  "updated_unix_s": 1798145759,
+  "status": "rollout_evaluated",
   "application_version": "0.1.0",
   "git_commit": "8980ea0d8437a3e27dfb216a0d3eb0ea8d7731bd",
   "git_worktree_dirty": true,
@@ -166,6 +166,66 @@
       "path": "normalization_stats.json",
       "sha256": "de8f62c1977775c657b40cf12ab77b08ba05e4617470841c0d54d84b00bb42b6",
       "bytes": 745
+    },
+    "rollout_10_physics_compliance": {
+      "path": "rollout_10_physics_compliance.csv",
+      "sha256": "42ba85166eff58a9e0863dc355e1ebb3338c0829e4d79c6cb65bc659e8d32dfb",
+      "bytes": 252
+    },
+    "rollout_10_step_metrics": {
+      "path": "rollout_10_steps.csv",
+      "sha256": "a3aa329ab955be5a01fe5bce0adbae2fa32804245c9f40525fcc323fb4e0c016",
+      "bytes": 451
+    },
+    "rollout_10_summary": {
+      "path": "rollout_10_summary.csv",
+      "sha256": "adc011428b68f2ebed5cf52cbac86495c00a6581bbafcc183cd64e315bdc7937",
+      "bytes": 458
+    },
+    "rollout_10_window_metrics": {
+      "path": "rollout_10_windows.csv",
+      "sha256": "86e18e3e9d119b034ef3153463d83a00d8c3ac80be381d8e492ce83508c92c02",
+      "bytes": 70894
+    },
+    "rollout_30_physics_compliance": {
+      "path": "rollout_30_physics_compliance.csv",
+      "sha256": "290c9acaf5d65740bb2978554a45de98194f50d6ee27b0e7a9095b02cbf23cba",
+      "bytes": 251
+    },
+    "rollout_30_step_metrics": {
+      "path": "rollout_30_steps.csv",
+      "sha256": "29ef98e0425ce661427718fc7a567b9b751065a74a8bf0c2fe7c646dcd252b26",
+      "bytes": 1275
+    },
+    "rollout_30_summary": {
+      "path": "rollout_30_summary.csv",
+      "sha256": "9ad1bd5b76a800544f16e4fd75259683168f0bb24e8e82f60543f804a20d670b",
+      "bytes": 449
+    },
+    "rollout_30_window_metrics": {
+      "path": "rollout_30_windows.csv",
+      "sha256": "3b3c2a760112c8a4dc7cdfba5194e400fba8f84768ac021fe47d70ba120562c2",
+      "bytes": 57178
+    },
+    "rollout_hybrid_10_physics_compliance": {
+      "path": "rollout_hybrid_10_physics_compliance.csv",
+      "sha256": "f5a151ea6f600dea894e5d5bb41a18214ea9ad2626ebcea8134af4324ffa9f31",
+      "bytes": 254
+    },
+    "rollout_hybrid_10_step_metrics": {
+      "path": "rollout_hybrid_10_steps.csv",
+      "sha256": "da4656ff4ed8096ca9445fc015cca94ada4dff744dd3a9686ce0d7f54bdad297",
+      "bytes": 444
+    },
+    "rollout_hybrid_10_summary": {
+      "path": "rollout_hybrid_10_summary.csv",
+      "sha256": "8ee9f7425bf7f6aa239174742f78aaddaab63a23e0ba9d4db60af1b21da6ec71",
+      "bytes": 459
+    },
+    "rollout_hybrid_10_window_metrics": {
+      "path": "rollout_hybrid_10_windows.csv",
+      "sha256": "693b410639f16cc632f2fa9162671780d2bbf25938e679ba172d16a944ba537f",
+      "bytes": 70939
     },
     "test_data": {
       "path": "test.parquet",

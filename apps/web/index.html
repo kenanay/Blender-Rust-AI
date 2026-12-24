@@ -174,18 +174,23 @@
 
       <div class="card">
         <h2>
-          <span>3B Fizik Yörünge Önizleme (Zemin Çarpışması)</span>
-          <div style="display:flex;gap:6px">
+          <span>Gerçek 3B Yörünge Oynatıcı (Test Seti Tahminleri)</span>
+          <div style="display:flex;gap:6px;align-items:center">
+            <select id="simSelect" style="padding:4px 8px;font-size:12px"></select>
             <button id="playBtn" style="padding:4px 10px;font-size:12px">⏸ Duraklat</button>
             <button id="resetCamBtn" style="padding:4px 10px;font-size:12px">↺ Sıfırla</button>
           </div>
         </h2>
-        <canvas id="traj3d" width="600" height="310"></canvas>
+        <canvas id="traj3d" width="600" height="295"></canvas>
+        <div style="display:flex;align-items:center;gap:10px;margin-top:8px">
+          <input type="range" id="frameSlider" min="0" max="60" value="0" style="flex:1;accent-color:#38bdf8" />
+          <span style="font-size:12px;color:var(--muted);min-width:92px;text-align:right" id="frameReadout">Adım: 0 / 60</span>
+        </div>
         <div class="legend">
           <span><i class="dot" style="background:#38bdf8"></i>Ground Truth (Blender)</span>
-          <span><i class="dot" style="background:#34d399"></i>Stage 8 Hybrid Ensemble (0 penetrasyon)</span>
-          <span><i class="dot" style="background:#fb7185"></i>Eski Stage 7.3 Pure ML (drift)</span>
-          <span style="margin-left:auto" id="frameReadout">Frame: 0 / 60</span>
+          <span><i class="dot" style="background:#34d399"></i>Stage 8 Hybrid Ensemble</span>
+          <span><i class="dot" style="background:#fb7185"></i>Eski Stage 7.3 Pure ML</span>
+          <span style="margin-left:auto;color:var(--text)" id="trajMetricsReadout">Yükleniyor...</span>
         </div>
       </div>
     </section>
@@ -482,66 +487,111 @@
       drawLineChart(document.getElementById("lossChart"), series, "Epoch", "Loss");
     }
 
-    // Interactive 3D Rigid-Body Bounce Viewer
+    // Interactive Real 3D Trajectory Viewer (loaded from trajectories.json)
     const c3d = document.getElementById("traj3d");
     const ctx3 = c3d.getContext("2d");
+    const simSelect = document.getElementById("simSelect");
+    const frameSlider = document.getElementById("frameSlider");
+    const trajMetricsReadout = document.getElementById("trajMetricsReadout");
     let yaw = 0.65, pitch = 0.35, dragging = false, lx = 0, ly = 0;
     let frame = 0, playing = true;
+    let realTrajectories = [];
+    let activeTraj = null;
 
-    function simulateTraj() {
-      const gt = [], hyb = [], old = [];
-      let x = -2.2, y = -0.8, z = 3.2, vx = 1.9, vy = 0.7, vz = 0.0;
-      const dt = 1 / 30, g = -9.81, e = 0.72;
-      for (let i = 0; i <= 60; i++) {
-        gt.push([x, y, z]);
-        const drift = i / 60;
-        hyb.push([x + 0.03 * Math.sin(i * 0.25) * drift, y + 0.02 * drift, Math.max(0.02, z + 0.04 * drift * Math.cos(i * 0.2))]);
-        old.push([x + 0.28 * drift, y - 0.14 * drift, z - 0.42 * drift * drift]);
-        vz += g * dt;
-        x += vx * dt; y += vy * dt; z += vz * dt;
-        if (z < 0) { z = 0; vz = -vz * e; vx *= 0.92; vy *= 0.92; }
+    async function loadRealTrajectories() {
+      try {
+        const res = await fetch("./trajectories.json");
+        if (!res.ok) throw new Error("no trajectories.json");
+        const data = await res.json();
+        realTrajectories = data.trajectories || [];
+        simSelect.innerHTML = "";
+        realTrajectories.forEach((t, i) => {
+          const opt = document.createElement("option");
+          opt.value = i;
+          opt.textContent = `${t.simulation_id} (f${t.start_frame}–${t.end_frame})`;
+          simSelect.appendChild(opt);
+        });
+        if (realTrajectories.length > 0) {
+          selectTrajectory(0);
+        }
+      } catch (e) {
+        trajMetricsReadout.textContent = "trajectories.json bulunamadı";
       }
-      return { gt, hyb, old };
     }
-    const traj = simulateTraj();
 
-    function project([x, y, z]) {
+    function selectTrajectory(index) {
+      activeTraj = realTrajectories[index];
+      if (!activeTraj) return;
+      const maxStep = activeTraj.ground_truth.length - 1;
+      frameSlider.max = maxStep;
+      frame = 0;
+      frameSlider.value = 0;
+      trajMetricsReadout.textContent =
+        `RMSE: Stage 7.3 ${activeTraj.baseline_rmse_m.toFixed(3)}m → Stage 8 Hybrid ${activeTraj.ensemble_hybrid_rmse_m.toFixed(3)}m`;
+    }
+
+    simSelect.addEventListener("change", () => selectTrajectory(parseInt(simSelect.value, 10)));
+    frameSlider.addEventListener("input", () => {
+      playing = false;
+      document.getElementById("playBtn").textContent = "▶ Oynat";
+      frame = parseInt(frameSlider.value, 10);
+      draw3d();
+    });
+
+    function project([x, y, z], center) {
+      const cx = x - center[0], cy0 = y - center[1], cz = z - center[2];
       const cy = Math.cos(yaw), sy = Math.sin(yaw);
       const cp = Math.cos(pitch), sp = Math.sin(pitch);
-      const rx = x * cy - y * sy;
-      const ry = x * sy + y * cy;
-      const rz = z - 1.2;
-      const py = ry * cp - rz * sp;
-      const pz = ry * sp + rz * cp;
-      const scale = 320 / (6.8 + py);
+      const rx = cx * cy - cy0 * sy;
+      const ry = cx * sy + cy0 * cy;
+      const py = ry * cp - cz * sp;
+      const pz = ry * sp + cz * cp;
+      const scale = 340 / Math.max(2.0, 6.2 + py);
       return [c3d.width / 2 + rx * scale, c3d.height / 2 - pz * scale];
     }
 
     function draw3d() {
       ctx3.clearRect(0, 0, c3d.width, c3d.height);
-      // Ground grid z=0
+      if (!activeTraj) return;
+      const gt = activeTraj.ground_truth;
+      const hyb = activeTraj.stage8_ensemble_hybrid;
+      const old = activeTraj.stage7_3_baseline;
+      const maxStep = gt.length - 1;
+      const n = Math.min(frame, maxStep);
+
+      // Center camera on trajectory midpoint above ground
+      const midX = (gt[0][0] + gt[maxStep][0]) * 0.5;
+      const midY = (gt[0][1] + gt[maxStep][1]) * 0.5;
+      const center = [midX, midY, 1.0];
+
+      // Ground grid z = 0
       ctx3.strokeStyle = "#1b2840";
       ctx3.lineWidth = 1;
       for (let k = -3; k <= 3; k++) {
-        let a = project([k, -3, 0]), b = project([k, 3, 0]);
+        let a = project([midX + k, midY - 3, 0], center);
+        let b = project([midX + k, midY + 3, 0], center);
         ctx3.beginPath(); ctx3.moveTo(a[0], a[1]); ctx3.lineTo(b[0], b[1]); ctx3.stroke();
-        a = project([-3, k, 0]); b = project([3, k, 0]);
+        a = project([midX - 3, midY + k, 0], center);
+        b = project([midX + 3, midY + k, 0], center);
         ctx3.beginPath(); ctx3.moveTo(a[0], a[1]); ctx3.lineTo(b[0], b[1]); ctx3.stroke();
       }
-      const drawPath = (pts, color, n) => {
+      const drawPath = (pts, color) => {
         ctx3.strokeStyle = color; ctx3.lineWidth = 2.4; ctx3.beginPath();
         for (let i = 0; i <= n; i++) {
-          const p = project(pts[i]);
+          const p = project(pts[i], center);
           if (i === 0) ctx3.moveTo(p[0], p[1]); else ctx3.lineTo(p[0], p[1]);
         }
         ctx3.stroke();
-        const cur = project(pts[n]);
+        const cur = project(pts[n], center);
         ctx3.fillStyle = color; ctx3.beginPath(); ctx3.arc(cur[0], cur[1], 5, 0, Math.PI * 2); ctx3.fill();
       };
-      drawPath(traj.old, "#fb7185", frame);
-      drawPath(traj.gt, "#38bdf8", frame);
-      drawPath(traj.hyb, "#34d399", frame);
-      document.getElementById("frameReadout").textContent = `Frame: ${frame} / 60`;
+      drawPath(old, "#fb7185");
+      drawPath(gt, "#38bdf8");
+      drawPath(hyb, "#34d399");
+
+      const zGt = gt[n][2].toFixed(2);
+      const zHyb = hyb[n][2].toFixed(2);
+      document.getElementById("frameReadout").textContent = `Adım: ${n}/${maxStep} · z=${zGt}m (H:${zHyb}m)`;
     }
 
     c3d.addEventListener("mousedown", e => { dragging = true; lx = e.clientX; ly = e.clientY; });
@@ -556,14 +606,19 @@
       playing = !playing;
       document.getElementById("playBtn").textContent = playing ? "⏸ Duraklat" : "▶ Oynat";
     });
-    document.getElementById("resetCamBtn").addEventListener("click", () => { yaw = 0.65; pitch = 0.35; frame = 0; });
+    document.getElementById("resetCamBtn").addEventListener("click", () => { yaw = 0.65; pitch = 0.35; frame = 0; frameSlider.value = 0; });
 
     setInterval(() => {
-      if (playing) frame = (frame + 1) % 61;
+      if (playing && activeTraj) {
+        const maxStep = activeTraj.ground_truth.length - 1;
+        frame = (frame + 1) % (maxStep + 1);
+        frameSlider.value = frame;
+      }
       draw3d();
-    }, 60);
+    }, 80);
 
     loadRuns();
+    loadRealTrajectories();
   </script>
 </body>
 </html>

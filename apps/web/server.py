@@ -217,6 +217,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_json({"runs": collect_runs()})
             return
 
+        if self.path in ("/trajectories.json", "/runs.json"):
+            file_path = WEB_DIR / self.path.lstrip("/")
+            if file_path.exists():
+                body = file_path.read_bytes()
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
         self.send_json({"error": "Not found"}, status=404)
 
     def do_POST(self) -> None:

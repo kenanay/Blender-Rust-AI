@@ -121,6 +121,21 @@ fn main() -> Result<()> {
             let (hybrid, stride) = parse_rollout_options(&option_args)?;
             rollout_ensemble_command(&model_paths, steps, hybrid, stride)
         }
+        "export-trajectory" => {
+            if args.len() < 6 {
+                anyhow::bail!(
+                    "Kullanım: {} export-trajectory <output_json> <steps> <baseline_model> <ensemble_m1> <ensemble_m2> [ensemble_m3...]",
+                    args[0]
+                );
+            }
+            let output_json = Path::new(&args[2]);
+            let steps: usize = args[3].parse().with_context(|| {
+                format!("Geçersiz adım sayısı: {}", args[3])
+            })?;
+            let baseline_model = &args[4];
+            let ensemble_models = &args[5..];
+            export_trajectory_command(output_json, steps, baseline_model, ensemble_models)
+        }
         "help" | "--help" | "-h" => {
             print_usage();
             Ok(())
@@ -154,6 +169,7 @@ fn print_usage() {
     println!("  rollout <model> <steps> [options]  Sliding-window rollout evaluation");
     println!("  rollout-suite <model> [options]    Run 10/30/60-step evaluations");
     println!("  rollout-ensemble <steps> <m1> <m2> [...] [options]  Ensemble rollout");
+    println!("  export-trajectory <out.json> <steps> <base> <m1> <m2> [...]  Export 3D trajectories");
     println!("    options: --hybrid --stride N");
     println!("  help                      Bu yardım mesajını gösterir");
     println!();
@@ -1495,6 +1511,161 @@ fn rollout_ensemble_command(
     println!("  {}-step position RMSE: {:.6} m", num_steps, step_n);
     println!("  Drift factor:          {:.2}x", drift_ratio);
 
+    Ok(())
+}
+
+fn export_trajectory_command(
+    output_json: &Path,
+    num_steps: usize,
+    baseline_model_path: &str,
+    ensemble_model_paths: &[String],
+) -> Result<()> {
+    use burn::tensor::Device;
+    use experiment::{run_dir_from_model, ExperimentManifest};
+    use training::{
+        autoregressive_rollout_generic, autoregressive_rollout_generic_hybrid,
+        load_rollout_windows_with_stride, ModelArchitecture, PhysicsModel, RolloutScales,
+    };
+
+    let device = Device::default();
+
+    let load_verified = |model_path: &str| -> Result<(PhysicsModel, ExperimentManifest, std::path::PathBuf)> {
+        let requested = Path::new(model_path);
+        let run_dir = run_dir_from_model(requested)?;
+        let manifest = ExperimentManifest::load(&run_dir)?;
+        manifest.verify_contract()?;
+        let verified = manifest.verify_artifact("model", &run_dir)?;
+        ensure_requested_model(requested, &verified)?;
+        let arch = ModelArchitecture::from_str(&manifest.model_architecture)?;
+        let model = PhysicsModel::load(arch, &verified, &device)?;
+        Ok((model, manifest, run_dir))
+    };
+
+    let (baseline_model, base_manifest, base_run_dir) = load_verified(baseline_model_path)?;
+    let test_path = base_manifest.verify_artifact("test_data", &base_run_dir)?;
+    let stats_path = base_manifest.verify_artifact("normalization_stats", &base_run_dir)?;
+
+    let mut members = Vec::with_capacity(ensemble_model_paths.len());
+    for p in ensemble_model_paths {
+        let (m, _, _) = load_verified(p)?;
+        members.push(m);
+    }
+    let ensemble = PhysicsModel::ensemble(members)?;
+
+    let (initial_states, ground_truth_trajs, windows) =
+        load_rollout_windows_with_stride(&test_path, &device, num_steps, 30)?;
+
+    let normalization_stats = dataset::NormalizationStats::load_json(&stats_path)?;
+    let scales = RolloutScales::from_normalization_stats(&normalization_stats)?;
+
+    let (base_traj, _) = autoregressive_rollout_generic(
+        &baseline_model,
+        initial_states.clone(),
+        ground_truth_trajs.clone(),
+        num_steps,
+        scales,
+    )?;
+    let (ens_pure_traj, _) = autoregressive_rollout_generic(
+        &ensemble,
+        initial_states.clone(),
+        ground_truth_trajs.clone(),
+        num_steps,
+        scales,
+    )?;
+    let (ens_hyb_traj, _) = autoregressive_rollout_generic_hybrid(
+        &ensemble,
+        initial_states.clone(),
+        ground_truth_trajs.clone(),
+        num_steps,
+        scales,
+        0.0,
+    )?;
+
+    let init_vec = initial_states.to_data().try_to_vec::<f32>().map_err(|e| anyhow::anyhow!("{e}"))?;
+    let gt_vec = ground_truth_trajs.to_data().try_to_vec::<f32>().map_err(|e| anyhow::anyhow!("{e}"))?;
+    let base_vec = base_traj.to_data().try_to_vec::<f32>().map_err(|e| anyhow::anyhow!("{e}"))?;
+    let ep_vec = ens_pure_traj.to_data().try_to_vec::<f32>().map_err(|e| anyhow::anyhow!("{e}"))?;
+    let eh_vec = ens_hyb_traj.to_data().try_to_vec::<f32>().map_err(|e| anyhow::anyhow!("{e}"))?;
+
+    let denorm_pos = |slice: &[f32]| -> [f32; 3] {
+        [
+            slice[0] * scales.position[0] + scales.position_mean[0],
+            slice[1] * scales.position[1] + scales.position_mean[1],
+            slice[2] * scales.position[2] + scales.position_mean[2],
+        ]
+    };
+
+    // Pick first window per unique simulation (up to 6 distinct simulations)
+    let mut seen_sims = BTreeSet::new();
+    let mut exported = Vec::new();
+    for (w_idx, win) in windows.iter().enumerate() {
+        if !seen_sims.insert(win.simulation_id.clone()) {
+            continue;
+        }
+        let init_off = w_idx * 13;
+        let p0 = denorm_pos(&init_vec[init_off..init_off + 3]);
+
+        let mut gt_pts = vec![p0];
+        let mut base_pts = vec![p0];
+        let mut ep_pts = vec![p0];
+        let mut eh_pts = vec![p0];
+
+        let mut base_sq = 0.0_f64;
+        let mut eh_sq = 0.0_f64;
+
+        for s in 0..num_steps {
+            let off = (w_idx * num_steps + s) * 13;
+            let gp = denorm_pos(&gt_vec[off..off + 3]);
+            let bp = denorm_pos(&base_vec[off..off + 3]);
+            let pp = denorm_pos(&ep_vec[off..off + 3]);
+            let hp = denorm_pos(&eh_vec[off..off + 3]);
+
+            for ax in 0..3 {
+                base_sq += ((bp[ax] - gp[ax]) as f64).powi(2);
+                eh_sq += ((hp[ax] - gp[ax]) as f64).powi(2);
+            }
+            gt_pts.push(gp);
+            base_pts.push(bp);
+            ep_pts.push(pp);
+            eh_pts.push(hp);
+        }
+
+        let denom = (num_steps * 3) as f64;
+        exported.push(serde_json::json!({
+            "simulation_id": win.simulation_id,
+            "object_id": win.object_id,
+            "start_frame": win.start_frame,
+            "end_frame": win.end_frame,
+            "steps": num_steps,
+            "baseline_rmse_m": (base_sq / denom).sqrt(),
+            "ensemble_hybrid_rmse_m": (eh_sq / denom).sqrt(),
+            "ground_truth": gt_pts,
+            "stage7_3_baseline": base_pts,
+            "stage8_ensemble_pure": ep_pts,
+            "stage8_ensemble_hybrid": eh_pts,
+        }));
+
+        if exported.len() >= 6 {
+            break;
+        }
+    }
+
+    let payload = serde_json::json!({
+        "source": "real_test_parquet",
+        "steps": num_steps,
+        "baseline_model": base_manifest.experiment_id,
+        "trajectories": exported,
+    });
+    if let Some(parent) = output_json.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(output_json, serde_json::to_string_pretty(&payload)?)?;
+    println!(
+        "✅ Exported {} real test trajectories ({} steps) to {}",
+        exported.len(),
+        num_steps,
+        output_json.display()
+    );
     Ok(())
 }
 

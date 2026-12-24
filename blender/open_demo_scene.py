@@ -5,7 +5,8 @@ import bpy
 
 def make_material(name: str, rgba: tuple[float, float, float, float]):
     mat = bpy.data.materials.new(name=name)
-    mat.use_nodes = True
+    if mat.node_tree is None:
+        mat.use_nodes = True
     bsdf = mat.node_tree.nodes.get("Principled BSDF")
     if bsdf:
         bsdf.inputs["Base Color"].default_value = rgba

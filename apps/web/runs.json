@@ -5849,7 +5849,7 @@
       "id": "stage8-k10-seed101",
       "experiment_id": "stage8-k10-seed101",
       "architecture": "resnet",
-      "status": "trained",
+      "status": "rollout_evaluated",
       "model_seed": 101,
       "model_path": "output/runs/stage8-k10-seed101/best_model.bin",
       "has_test_data": true,
@@ -6156,18 +6156,299 @@
           "val_loss": null
         }
       ],
-      "rollout_10": null,
-      "rollout_10_hybrid": null,
-      "rollout_30": null,
+      "rollout_10": {
+        "steps": [
+          {
+            "step": 1,
+            "position_rmse": 0.029065605252981186,
+            "velocity_rmse": 0.6792693138122559
+          },
+          {
+            "step": 2,
+            "position_rmse": 0.05009079724550247,
+            "velocity_rmse": 0.49072447419166565
+          },
+          {
+            "step": 3,
+            "position_rmse": 0.05522012338042259,
+            "velocity_rmse": 0.3104062080383301
+          },
+          {
+            "step": 4,
+            "position_rmse": 0.062357913702726364,
+            "velocity_rmse": 0.2819216847419739
+          },
+          {
+            "step": 5,
+            "position_rmse": 0.07002784311771393,
+            "velocity_rmse": 0.29442188143730164
+          },
+          {
+            "step": 6,
+            "position_rmse": 0.07786592096090317,
+            "velocity_rmse": 0.31528857350349426
+          },
+          {
+            "step": 7,
+            "position_rmse": 0.08538015931844711,
+            "velocity_rmse": 0.33743906021118164
+          },
+          {
+            "step": 8,
+            "position_rmse": 0.09252861142158508,
+            "velocity_rmse": 0.35415682196617126
+          },
+          {
+            "step": 9,
+            "position_rmse": 0.09947897493839264,
+            "velocity_rmse": 0.36240747570991516
+          },
+          {
+            "step": 10,
+            "position_rmse": 0.10642889887094498,
+            "velocity_rmse": 0.3678596019744873
+          }
+        ],
+        "step1_rmse": 0.029065605252981186,
+        "final_rmse": 0.10642889887094498,
+        "final_vel_rmse": 0.3678596019744873,
+        "drift": 3.6616783977009675
+      },
+      "rollout_10_hybrid": {
+        "steps": [
+          {
+            "step": 1,
+            "position_rmse": 0.019580034539103508,
+            "velocity_rmse": 0.8284728527069092
+          },
+          {
+            "step": 2,
+            "position_rmse": 0.02982485666871071,
+            "velocity_rmse": 0.8937745094299316
+          },
+          {
+            "step": 3,
+            "position_rmse": 0.03957940638065338,
+            "velocity_rmse": 0.9211699962615967
+          },
+          {
+            "step": 4,
+            "position_rmse": 0.048858169466257095,
+            "velocity_rmse": 1.0970122814178467
+          },
+          {
+            "step": 5,
+            "position_rmse": 0.05735870450735092,
+            "velocity_rmse": 1.1326665878295898
+          },
+          {
+            "step": 6,
+            "position_rmse": 0.06552696973085403,
+            "velocity_rmse": 1.1775110960006714
+          },
+          {
+            "step": 7,
+            "position_rmse": 0.07295539975166321,
+            "velocity_rmse": 1.24749755859375
+          },
+          {
+            "step": 8,
+            "position_rmse": 0.08011777698993683,
+            "velocity_rmse": 1.2620697021484375
+          },
+          {
+            "step": 9,
+            "position_rmse": 0.08730774372816086,
+            "velocity_rmse": 1.1667827367782593
+          },
+          {
+            "step": 10,
+            "position_rmse": 0.0946914553642273,
+            "velocity_rmse": 1.16178560256958
+          }
+        ],
+        "step1_rmse": 0.019580034539103508,
+        "final_rmse": 0.0946914553642273,
+        "final_vel_rmse": 1.16178560256958,
+        "drift": 4.836122999431789
+      },
+      "rollout_30": {
+        "steps": [
+          {
+            "step": 1,
+            "position_rmse": 0.0316033773124218,
+            "velocity_rmse": 0.7445576190948486
+          },
+          {
+            "step": 2,
+            "position_rmse": 0.05407861992716789,
+            "velocity_rmse": 0.5278537273406982
+          },
+          {
+            "step": 3,
+            "position_rmse": 0.058625053614377975,
+            "velocity_rmse": 0.3254423141479492
+          },
+          {
+            "step": 4,
+            "position_rmse": 0.06569515913724899,
+            "velocity_rmse": 0.29299524426460266
+          },
+          {
+            "step": 5,
+            "position_rmse": 0.07348091900348663,
+            "velocity_rmse": 0.3067781925201416
+          },
+          {
+            "step": 6,
+            "position_rmse": 0.08160125464200974,
+            "velocity_rmse": 0.33846357464790344
+          },
+          {
+            "step": 7,
+            "position_rmse": 0.0893707424402237,
+            "velocity_rmse": 0.360694020986557
+          },
+          {
+            "step": 8,
+            "position_rmse": 0.09655559808015823,
+            "velocity_rmse": 0.37834644317626953
+          },
+          {
+            "step": 9,
+            "position_rmse": 0.1034894809126854,
+            "velocity_rmse": 0.38604146242141724
+          },
+          {
+            "step": 10,
+            "position_rmse": 0.11042486131191254,
+            "velocity_rmse": 0.3902360200881958
+          },
+          {
+            "step": 11,
+            "position_rmse": 0.11752067506313324,
+            "velocity_rmse": 0.4012819826602936
+          },
+          {
+            "step": 12,
+            "position_rmse": 0.12475015968084335,
+            "velocity_rmse": 0.4280771315097809
+          },
+          {
+            "step": 13,
+            "position_rmse": 0.1318369209766388,
+            "velocity_rmse": 0.4547835886478424
+          },
+          {
+            "step": 14,
+            "position_rmse": 0.13882997632026672,
+            "velocity_rmse": 0.4807789921760559
+          },
+          {
+            "step": 15,
+            "position_rmse": 0.14563888311386108,
+            "velocity_rmse": 0.5046859979629517
+          },
+          {
+            "step": 16,
+            "position_rmse": 0.15232470631599426,
+            "velocity_rmse": 0.5274989008903503
+          },
+          {
+            "step": 17,
+            "position_rmse": 0.15888391435146332,
+            "velocity_rmse": 0.5512852072715759
+          },
+          {
+            "step": 18,
+            "position_rmse": 0.16536845266819,
+            "velocity_rmse": 0.576779842376709
+          },
+          {
+            "step": 19,
+            "position_rmse": 0.17182554304599762,
+            "velocity_rmse": 0.6032025814056396
+          },
+          {
+            "step": 20,
+            "position_rmse": 0.17829063534736633,
+            "velocity_rmse": 0.6308833360671997
+          },
+          {
+            "step": 21,
+            "position_rmse": 0.18480166792869568,
+            "velocity_rmse": 0.6608887910842896
+          },
+          {
+            "step": 22,
+            "position_rmse": 0.19134709239006042,
+            "velocity_rmse": 0.6916167140007019
+          },
+          {
+            "step": 23,
+            "position_rmse": 0.19793389737606049,
+            "velocity_rmse": 0.7211501002311707
+          },
+          {
+            "step": 24,
+            "position_rmse": 0.2045886218547821,
+            "velocity_rmse": 0.7511841058731079
+          },
+          {
+            "step": 25,
+            "position_rmse": 0.21133580803871155,
+            "velocity_rmse": 0.7800877690315247
+          },
+          {
+            "step": 26,
+            "position_rmse": 0.21817880868911743,
+            "velocity_rmse": 0.8061109185218811
+          },
+          {
+            "step": 27,
+            "position_rmse": 0.2251070737838745,
+            "velocity_rmse": 0.8301886320114136
+          },
+          {
+            "step": 28,
+            "position_rmse": 0.23210422694683075,
+            "velocity_rmse": 0.8509701490402222
+          },
+          {
+            "step": 29,
+            "position_rmse": 0.23919211328029633,
+            "velocity_rmse": 0.8693670034408569
+          },
+          {
+            "step": 30,
+            "position_rmse": 0.24636651575565338,
+            "velocity_rmse": 0.8863879442214966
+          }
+        ],
+        "step1_rmse": 0.0316033773124218,
+        "final_rmse": 0.24636651575565338,
+        "final_vel_rmse": 0.8863879442214966,
+        "drift": 7.7955755589076965
+      },
       "rollout_30_hybrid": null,
-      "compliance_10": null,
-      "compliance_10_hybrid": null
+      "compliance_10": {
+        "evaluated_states": 10900,
+        "penetration_count": 542,
+        "max_penetration_depth_m": 0.622016907,
+        "mean_abs_energy_drift_pct": 14.5195097
+      },
+      "compliance_10_hybrid": {
+        "evaluated_states": 10900,
+        "penetration_count": 0,
+        "max_penetration_depth_m": 0.0,
+        "mean_abs_energy_drift_pct": 15.3856143
+      }
     },
     {
       "id": "stage8-k10-seed2026",
       "experiment_id": "stage8-k10-seed2026",
       "architecture": "resnet",
-      "status": "trained",
+      "status": "rollout_evaluated",
       "model_seed": 2026,
       "model_path": "output/runs/stage8-k10-seed2026/best_model.bin",
       "has_test_data": true,
@@ -6379,12 +6660,293 @@
           "val_loss": null
         }
       ],
-      "rollout_10": null,
-      "rollout_10_hybrid": null,
-      "rollout_30": null,
+      "rollout_10": {
+        "steps": [
+          {
+            "step": 1,
+            "position_rmse": 0.02716357819736004,
+            "velocity_rmse": 0.7071123123168945
+          },
+          {
+            "step": 2,
+            "position_rmse": 0.05175437778234482,
+            "velocity_rmse": 0.6983256936073303
+          },
+          {
+            "step": 3,
+            "position_rmse": 0.061580777168273926,
+            "velocity_rmse": 0.45814990997314453
+          },
+          {
+            "step": 4,
+            "position_rmse": 0.06669753044843674,
+            "velocity_rmse": 0.40495815873146057
+          },
+          {
+            "step": 5,
+            "position_rmse": 0.07483340799808502,
+            "velocity_rmse": 0.3968360126018524
+          },
+          {
+            "step": 6,
+            "position_rmse": 0.08379801362752914,
+            "velocity_rmse": 0.38770923018455505
+          },
+          {
+            "step": 7,
+            "position_rmse": 0.09290574491024017,
+            "velocity_rmse": 0.3753053843975067
+          },
+          {
+            "step": 8,
+            "position_rmse": 0.10204363614320755,
+            "velocity_rmse": 0.36013543605804443
+          },
+          {
+            "step": 9,
+            "position_rmse": 0.11103325337171555,
+            "velocity_rmse": 0.35063380002975464
+          },
+          {
+            "step": 10,
+            "position_rmse": 0.11995841562747955,
+            "velocity_rmse": 0.35798096656799316
+          }
+        ],
+        "step1_rmse": 0.02716357819736004,
+        "final_rmse": 0.11995841562747955,
+        "final_vel_rmse": 0.35798096656799316,
+        "drift": 4.416149255297228
+      },
+      "rollout_10_hybrid": {
+        "steps": [
+          {
+            "step": 1,
+            "position_rmse": 0.020613837987184525,
+            "velocity_rmse": 0.8166854381561279
+          },
+          {
+            "step": 2,
+            "position_rmse": 0.03225818648934364,
+            "velocity_rmse": 0.8816889524459839
+          },
+          {
+            "step": 3,
+            "position_rmse": 0.04262793809175491,
+            "velocity_rmse": 1.068034291267395
+          },
+          {
+            "step": 4,
+            "position_rmse": 0.05247234180569649,
+            "velocity_rmse": 1.1898202896118164
+          },
+          {
+            "step": 5,
+            "position_rmse": 0.061531927436590195,
+            "velocity_rmse": 1.2199618816375732
+          },
+          {
+            "step": 6,
+            "position_rmse": 0.0703309029340744,
+            "velocity_rmse": 1.2308011054992676
+          },
+          {
+            "step": 7,
+            "position_rmse": 0.07878579944372177,
+            "velocity_rmse": 1.2437963485717773
+          },
+          {
+            "step": 8,
+            "position_rmse": 0.08705294132232666,
+            "velocity_rmse": 1.2595641613006592
+          },
+          {
+            "step": 9,
+            "position_rmse": 0.09521752595901489,
+            "velocity_rmse": 1.2371103763580322
+          },
+          {
+            "step": 10,
+            "position_rmse": 0.10339660197496414,
+            "velocity_rmse": 1.1965912580490112
+          }
+        ],
+        "step1_rmse": 0.020613837987184525,
+        "final_rmse": 0.10339660197496414,
+        "final_vel_rmse": 1.1965912580490112,
+        "drift": 5.01588311886632
+      },
+      "rollout_30": {
+        "steps": [
+          {
+            "step": 1,
+            "position_rmse": 0.02971809171140194,
+            "velocity_rmse": 0.7764402031898499
+          },
+          {
+            "step": 2,
+            "position_rmse": 0.0566236786544323,
+            "velocity_rmse": 0.76507967710495
+          },
+          {
+            "step": 3,
+            "position_rmse": 0.06719506531953812,
+            "velocity_rmse": 0.4989994466304779
+          },
+          {
+            "step": 4,
+            "position_rmse": 0.07248487323522568,
+            "velocity_rmse": 0.4404207170009613
+          },
+          {
+            "step": 5,
+            "position_rmse": 0.08112862706184387,
+            "velocity_rmse": 0.43081727623939514
+          },
+          {
+            "step": 6,
+            "position_rmse": 0.09068537503480911,
+            "velocity_rmse": 0.42043864727020264
+          },
+          {
+            "step": 7,
+            "position_rmse": 0.10036665201187134,
+            "velocity_rmse": 0.4053425192832947
+          },
+          {
+            "step": 8,
+            "position_rmse": 0.11005937308073044,
+            "velocity_rmse": 0.3868812918663025
+          },
+          {
+            "step": 9,
+            "position_rmse": 0.11956419795751572,
+            "velocity_rmse": 0.3746248483657837
+          },
+          {
+            "step": 10,
+            "position_rmse": 0.12897682189941406,
+            "velocity_rmse": 0.3815419375896454
+          },
+          {
+            "step": 11,
+            "position_rmse": 0.13846087455749512,
+            "velocity_rmse": 0.41836801171302795
+          },
+          {
+            "step": 12,
+            "position_rmse": 0.1480780690908432,
+            "velocity_rmse": 0.48280707001686096
+          },
+          {
+            "step": 13,
+            "position_rmse": 0.15763866901397705,
+            "velocity_rmse": 0.5535735487937927
+          },
+          {
+            "step": 14,
+            "position_rmse": 0.16695646941661835,
+            "velocity_rmse": 0.6184535026550293
+          },
+          {
+            "step": 15,
+            "position_rmse": 0.17598386108875275,
+            "velocity_rmse": 0.6711626052856445
+          },
+          {
+            "step": 16,
+            "position_rmse": 0.18476265668869019,
+            "velocity_rmse": 0.7136331796646118
+          },
+          {
+            "step": 17,
+            "position_rmse": 0.19341802597045898,
+            "velocity_rmse": 0.7483415007591248
+          },
+          {
+            "step": 18,
+            "position_rmse": 0.20195607841014862,
+            "velocity_rmse": 0.7765273451805115
+          },
+          {
+            "step": 19,
+            "position_rmse": 0.21038368344306946,
+            "velocity_rmse": 0.8021756410598755
+          },
+          {
+            "step": 20,
+            "position_rmse": 0.21876513957977295,
+            "velocity_rmse": 0.8261940479278564
+          },
+          {
+            "step": 21,
+            "position_rmse": 0.22709335386753082,
+            "velocity_rmse": 0.8483446836471558
+          },
+          {
+            "step": 22,
+            "position_rmse": 0.23535069823265076,
+            "velocity_rmse": 0.8679363131523132
+          },
+          {
+            "step": 23,
+            "position_rmse": 0.2435496300458908,
+            "velocity_rmse": 0.8848205804824829
+          },
+          {
+            "step": 24,
+            "position_rmse": 0.25171515345573425,
+            "velocity_rmse": 0.9007173776626587
+          },
+          {
+            "step": 25,
+            "position_rmse": 0.259798526763916,
+            "velocity_rmse": 0.9154025316238403
+          },
+          {
+            "step": 26,
+            "position_rmse": 0.2678402364253998,
+            "velocity_rmse": 0.929140031337738
+          },
+          {
+            "step": 27,
+            "position_rmse": 0.2757856547832489,
+            "velocity_rmse": 0.9422423243522644
+          },
+          {
+            "step": 28,
+            "position_rmse": 0.28356730937957764,
+            "velocity_rmse": 0.9550777673721313
+          },
+          {
+            "step": 29,
+            "position_rmse": 0.2911573648452759,
+            "velocity_rmse": 0.9677606225013733
+          },
+          {
+            "step": 30,
+            "position_rmse": 0.2986223101615906,
+            "velocity_rmse": 0.980811357498169
+          }
+        ],
+        "step1_rmse": 0.02971809171140194,
+        "final_rmse": 0.2986223101615906,
+        "final_vel_rmse": 0.980811357498169,
+        "drift": 10.048502207395039
+      },
       "rollout_30_hybrid": null,
-      "compliance_10": null,
-      "compliance_10_hybrid": null
+      "compliance_10": {
+        "evaluated_states": 10900,
+        "penetration_count": 262,
+        "max_penetration_depth_m": 0.658843279,
+        "mean_abs_energy_drift_pct": 12.9202604
+      },
+      "compliance_10_hybrid": {
+        "evaluated_states": 10900,
+        "penetration_count": 0,
+        "max_penetration_depth_m": 0.0,
+        "mean_abs_energy_drift_pct": 13.240160000000001
+      }
     },
     {
       "id": "test-001",
