@@ -2,6 +2,21 @@
 
 use burn::tensor::Tensor;
 
+/// Physical units per normalized unit along the three spatial axes.
+pub struct AxisScales([f32; 3]);
+
+impl From<f32> for AxisScales {
+    fn from(uniform: f32) -> Self {
+        Self([uniform; 3])
+    }
+}
+
+impl From<[f32; 3]> for AxisScales {
+    fn from(axes: [f32; 3]) -> Self {
+        Self(axes)
+    }
+}
+
 /// Compute multi-step prediction loss
 ///
 /// Trains model to predict multiple steps ahead using its own predictions.
@@ -22,65 +37,21 @@ pub fn multistep_rollout_loss<F>(
     initial_state: Tensor<2>,
     target_sequence: Tensor<3>,
     num_steps: usize,
-    position_scale: f32,
-    velocity_scale: f32,
+    position_scale: impl Into<AxisScales>,
+    velocity_scale: impl Into<AxisScales>,
 ) -> Tensor<1>
 where
     F: Fn(Tensor<2>) -> Tensor<2>,
 {
-    let device = initial_state.device();
-    let batch_size = initial_state.shape().dims::<2>()[0];
-
-    let position_scale_tensor = Tensor::<2>::from_floats([[position_scale]], &device);
-    let velocity_scale_tensor = Tensor::<2>::from_floats([[velocity_scale]], &device);
-
-    let mut current_state = initial_state.clone();
-    let mut step_losses = Vec::with_capacity(num_steps);
-
-    // Autoregressive rollout with loss at each step
-    for step in 0..num_steps {
-        // Predict delta
-        let delta = model_forward(current_state.clone());
-
-        // Apply delta to get next state (normalized space)
-        let pos = current_state.clone().slice([0..batch_size, 0..3]);
-        let vel = current_state.clone().slice([0..batch_size, 3..6]);
-        let static_features = current_state.clone().slice([0..batch_size, 6..13]);
-
-        let delta_pos = delta.clone().slice([0..batch_size, 0..3]);
-        let delta_vel = delta.clone().slice([0..batch_size, 3..6]);
-
-        // Convert deltas to normalized space
-        let new_pos = pos + delta_pos / position_scale_tensor.clone();
-        let new_vel = vel + delta_vel / velocity_scale_tensor.clone();
-
-        // Update state
-        current_state = Tensor::cat(vec![new_pos.clone(), new_vel.clone(), static_features], 1);
-
-        // Get ground truth for this step
-        let target_state = target_sequence
-            .clone()
-            .slice([0..batch_size, step..step + 1, 0..13])
-            .reshape([batch_size, 13]);
-
-        let target_pos = target_state.clone().slice([0..batch_size, 0..3]);
-        let target_vel = target_state.clone().slice([0..batch_size, 3..6]);
-
-        // Compute MSE loss for this step (in physical units)
-        let pos_error = ((new_pos - target_pos) * position_scale_tensor.clone())
-            .powf_scalar(2.0)
-            .mean();
-        let vel_error = ((new_vel - target_vel) * velocity_scale_tensor.clone())
-            .powf_scalar(2.0)
-            .mean();
-
-        let step_loss = pos_error + vel_error;
-        step_losses.push(step_loss);
-    }
-
-    // Average loss across all steps
-    let total_loss = step_losses.into_iter().reduce(|a, b| a + b).unwrap();
-    total_loss / (num_steps as f64)
+    weighted_multistep_loss(
+        model_forward,
+        initial_state,
+        target_sequence,
+        num_steps,
+        position_scale,
+        velocity_scale,
+        vec![1.0; num_steps],
+    )
 }
 
 /// Weighted multi-step loss
@@ -98,8 +69,8 @@ pub fn weighted_multistep_loss<F>(
     initial_state: Tensor<2>,
     target_sequence: Tensor<3>,
     num_steps: usize,
-    position_scale: f32,
-    velocity_scale: f32,
+    position_scale: impl Into<AxisScales>,
+    velocity_scale: impl Into<AxisScales>,
     weights: Vec<f32>,
 ) -> Tensor<1>
 where
@@ -114,8 +85,8 @@ where
     let device = initial_state.device();
     let batch_size = initial_state.shape().dims::<2>()[0];
 
-    let position_scale_tensor = Tensor::<2>::from_floats([[position_scale]], &device);
-    let velocity_scale_tensor = Tensor::<2>::from_floats([[velocity_scale]], &device);
+    let position_scale_tensor = Tensor::<2>::from_floats([position_scale.into().0], &device);
+    let velocity_scale_tensor = Tensor::<2>::from_floats([velocity_scale.into().0], &device);
 
     let mut current_state = initial_state.clone();
     let mut weighted_losses = Vec::with_capacity(num_steps);
@@ -197,6 +168,27 @@ pub fn exponential_weights(num_steps: usize, base: f32) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rollout_loss_converts_each_axis_to_physical_units() {
+        let device = burn::tensor::Device::default();
+        let initial = Tensor::zeros([1, 13], &device);
+        let mut future = [[0.0_f32; 13]; 2];
+        future[0][..6].copy_from_slice(&[1.0; 6]);
+        future[1][..6].copy_from_slice(&[2.0; 6]);
+        let targets = Tensor::from_floats([future], &device);
+        let forward = |_| Tensor::from_floats([[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]], &device);
+        let loss = weighted_multistep_loss(
+            forward,
+            initial,
+            targets,
+            2,
+            [1.0, 2.0, 3.0],
+            [4.0, 5.0, 6.0],
+            vec![1.0, 2.0],
+        );
+        assert_eq!(loss.into_scalar::<f32>(), 0.0);
+    }
 
     #[test]
     fn test_linear_weights() {

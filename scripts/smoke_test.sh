@@ -59,7 +59,7 @@ echo
 
 echo "${GREEN}[2/6] Blender simülasyonu üretiliyor...${NC}"
 BLENDER_OUTPUT=$(/Applications/Blender.app/Contents/MacOS/Blender \
-    --background \
+    --background --python-exit-code 1 \
     --python "$PROJECT_ROOT/blender/generate_smoke.py" \
     2>&1)
 
@@ -119,12 +119,21 @@ MANIFEST_FILE="$DATA_ROOT/raw/smoke-v1/manifest_${RUN_ID}.json"
 if [ -f "$MANIFEST_FILE" ]; then
     echo "      Manifest:     $MANIFEST_FILE ✅"
 else
-    echo "${YELLOW}      Manifest:     Bulunamadı (beklenmeyen durum)${NC}"
+    echo "${RED}      Manifest bulunamadı: $MANIFEST_FILE${NC}"
+    exit 1
 fi
 echo
 
 # Beklenen kayıt sayısını doğrula
-EXPECTED_RECORDS=1200
+EXPECTED_RECORDS=$(python3 - "$MANIFEST_FILE" <<'PYTHON'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as manifest:
+    params = json.load(manifest)["parameters"]
+print(params["num_simulations"] * params["num_frames"])
+PYTHON
+)
 if [ "$RECORD_COUNT" -ne "$EXPECTED_RECORDS" ]; then
     echo "${RED}❌ UYARI: Kayıt sayısı beklenenle uyuşmuyor${NC}"
     echo "${RED}   Beklenen: $EXPECTED_RECORDS, Bulunan: $RECORD_COUNT${NC}"

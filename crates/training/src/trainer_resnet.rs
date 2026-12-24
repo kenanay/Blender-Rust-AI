@@ -205,8 +205,8 @@ impl PhysicsResNetTrainer {
         initial_state: Tensor<2>,
         target_sequence: Tensor<3>,
         num_steps: usize,
-        position_scale: f32,
-        velocity_scale: f32,
+        position_scale: impl Into<crate::AxisScales>,
+        velocity_scale: impl Into<crate::AxisScales>,
         step_weights: Option<Vec<f32>>,
     ) -> f32 {
         use burn::optim::GradientsParams;
@@ -278,8 +278,8 @@ impl PhysicsResNetTrainer {
         initial_state: Tensor<2>,
         target_sequence: Tensor<3>,
         num_steps: usize,
-        position_scale: f32,
-        velocity_scale: f32,
+        position_scale: impl Into<crate::AxisScales>,
+        velocity_scale: impl Into<crate::AxisScales>,
         step_weights: Option<Vec<f32>>,
     ) -> f32 {
         let model_valid = self.model.valid();

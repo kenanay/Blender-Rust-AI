@@ -28,11 +28,11 @@ pub use evaluation::{
 pub use metrics::{PhysicsMetrics, TrainingMetrics};
 pub use model_wrapper::{ModelArchitecture, PhysicsModel};
 pub use multistep_loss::{
-    exponential_weights, linear_weights, multistep_rollout_loss, weighted_multistep_loss,
+    exponential_weights, linear_weights, multistep_rollout_loss, weighted_multistep_loss, AxisScales,
 };
 pub use physics_constraints::{
-    apply_physics_constraints, calculate_energy, hybrid_rollout, is_penetrating_ground,
-    PhysicsParams,
+    apply_bounce, apply_physics_constraints, calculate_energy, hybrid_rollout,
+    is_penetrating_ground, PhysicsParams,
 };
 pub use rollout::{
     autoregressive_rollout, autoregressive_rollout_generic,

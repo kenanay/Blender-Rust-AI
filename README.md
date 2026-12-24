@@ -33,7 +33,7 @@ This project builds a machine learning system that predicts physics trajectories
 - **Blender**: 5.2.2 LTS
 - **Python**: 3.11+
 - **macOS**: Apple Silicon or Intel
-- **Git LFS**: For model files (auto-installed)
+- **Git LFS**: For the pretrained model and its held-out test data
 
 ### Installation
 
@@ -41,6 +41,7 @@ This project builds a machine learning system that predicts physics trajectories
 # Clone repository
 git clone https://github.com/kenanay/Blender-Rust-AI.git
 cd Blender-Rust-AI
+git lfs pull
 
 # Build project
 cargo build --release
@@ -48,6 +49,8 @@ cargo build --release
 # Run tests
 cargo test --workspace
 ```
+
+On exFAT volumes, set `CARGO_INCREMENTAL=0` in the environment before building or testing.
 
 ### Quick Demo: 10-Step Rollout
 
@@ -60,7 +63,7 @@ cargo run --release --bin physics-ai-cli -- \
 **Expected output**:
 - Drift: ~7.2x (pure ML) or ~8.7x (hybrid)
 - Penetrations: 0 (hybrid mode)
-- Energy drift: ~10-11%
+- Energy drift: ~8.9% (hybrid)
 
 ---
 
@@ -73,7 +76,7 @@ cargo run --release --bin physics-ai-cli -- \
 - **Energy Conservation**: Implicit learning without explicit loss term
 - **Blender Integration**: Automated rigid body simulation generation
 - **Data Pipeline**: JSONL → Parquet → Normalized tensors
-- **Model Architecture**: ResNet (13 → 64 → 64 → 6)
+- **Model Architecture**: ResNet (13 → 128 → two 128-unit residual blocks → 64 → 6)
 - **Comprehensive Evaluation**: 10/30/60-step rollout metrics
 - **Git LFS**: Large model and result files managed efficiently
 - **Documentation**: 20+ markdown files with detailed analysis
@@ -133,7 +136,7 @@ Blender-Rust-AI/
 ### Best Model: Stage 7.3 (K=10 Direct)
 
 **Configuration**:
-- Model: ResNet (13 → 64 → 64 → 6)
+- Model: ResNet (13 → 128 → two 128-unit residual blocks → 64 → 6)
 - Training: K=10 rollout, 45 epochs
 - Batch: 32, LR: 3e-4
 - Weighted loss: Yes (1.5 factor)
@@ -154,17 +157,24 @@ Blender-Rust-AI/
 ### Training a Model
 
 ```bash
+# Generate a fresh collision dataset
+export DATA_ROOT="$PWD/data"
+export RUN_ID="collision_$(date +%Y%m%d_%H%M%S)"
+/Applications/Blender.app/Contents/MacOS/Blender --background --python-exit-code 1 \
+  --python blender/generate_collision.py
+run_dir="output/runs/$RUN_ID"
+
 # Prepare data for training
 cargo run --release --bin physics-ai-cli -- \
-  prepare data/collision_stage6_collision.jsonl output/runs/my-run
+  prepare "$DATA_ROOT/raw/collision-v1/collision_${RUN_ID}.jsonl" "$run_dir"
 
 # Train with K=10 multi-step
 cargo run --release --bin physics-ai-cli -- \
-  train-k10 output/runs/my-run
+  train-k10 "$run_dir"
 
 # Evaluate on test set
 cargo run --release --bin physics-ai-cli -- \
-  evaluate output/runs/my-run/best_model.bin
+  evaluate "$run_dir/best_model.bin"
 ```
 
 ### Rollout Evaluation
@@ -190,7 +200,7 @@ cargo run --release --bin physics-ai-cli -- \
 ### Generating Simulation Data
 
 ```bash
-# Free-fall simulations (10 objects, 120 frames)
+# Free-fall simulations (100 trajectories, 120 frames each)
 /Applications/Blender.app/Contents/MacOS/Blender \
     --background \
     --python blender/generate_smoke.py

@@ -57,7 +57,7 @@ impl Default for PhysicsParams {
 ///
 /// # Example
 /// ```
-/// use training::physics_constraints::{apply_physics_constraints, PhysicsParams};
+/// use training::{apply_physics_constraints, PhysicsParams};
 ///
 /// let params = PhysicsParams::default();
 /// let pred_pos = [0.0, 0.0, -0.1];  // Below ground!

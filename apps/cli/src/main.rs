@@ -1320,22 +1320,6 @@ fn rollout_suite_command(model_path: &str, hybrid: bool, stride: usize) -> Resul
     Ok(())
 }
 
-fn training_config_from_manifest(
-    manifest: &experiment::ExperimentManifest,
-) -> training::TrainingConfig {
-    manifest
-        .training_config
-        .as_ref()
-        .map(|config| training::TrainingConfig {
-            learning_rate: config.learning_rate,
-            batch_size: config.batch_size,
-            max_epochs: config.max_epochs,
-            patience: config.patience,
-            weight_decay: config.weight_decay,
-        })
-        .unwrap_or_else(training::TrainingConfig::smoke_test)
-}
-
 fn ensure_requested_model(requested: &Path, verified: &Path) -> Result<()> {
     let requested = std::fs::canonicalize(requested)
         .with_context(|| format!("Model file not found: {}", requested.display()))?;

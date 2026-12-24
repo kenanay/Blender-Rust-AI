@@ -23,6 +23,9 @@ __pycache__/
 # Not: Veri /Volumes/KENANAY/physics-ai-data altında
 *.jsonl
 *.parquet
+# Held-out evaluation data for the documented K=10 demo
+!output/runs/stage7-1-multistep/test.parquet
+!output/runs/stage7-3-k10/test.parquet
 *.arrow
 *.ipc
 

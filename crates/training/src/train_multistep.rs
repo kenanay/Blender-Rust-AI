@@ -206,13 +206,10 @@ pub fn train_multistep_resnet(
         None
     };
 
-    // Convert scale arrays to scalars (use mean of components)
-    let position_scale = (scales.position[0] + scales.position[1] + scales.position[2]) / 3.0;
-    let velocity_scale = (scales.velocity[0] + scales.velocity[1] + scales.velocity[2]) / 3.0;
-
     // Create mini-batches for training
     let batch_size = config.base_config.batch_size;
-    let num_train_batches = (n_train + batch_size - 1) / batch_size; // Ceiling division
+    anyhow::ensure!(batch_size > 0, "Batch size must be positive");
+    let num_train_batches = n_train.div_ceil(batch_size);
     
     println!("\nCreating mini-batches...");
     println!("  Batch size: {}", batch_size);
@@ -226,16 +223,11 @@ pub fn train_multistep_resnet(
 
     for epoch in 0..config.base_config.max_epochs {
         // Training phase - iterate over mini-batches
-        let mut train_batch_losses = Vec::new();
+        let mut total_train_loss = 0.0;
         
         for batch_idx in 0..num_train_batches {
             let start_idx = batch_idx * batch_size;
-            let end_idx = ((start_idx + batch_size).min(n_train)).min(n_train);
-            
-            // Skip incomplete final batch if too small
-            if end_idx - start_idx < batch_size / 2 {
-                continue;
-            }
+            let end_idx = (start_idx + batch_size).min(n_train);
             
             let batch_initial = train_initial.clone().slice([start_idx..end_idx, 0..13]);
             let batch_sequences = train_sequences.clone().slice([start_idx..end_idx, 0..config.rollout_steps, 0..13]);
@@ -244,23 +236,23 @@ pub fn train_multistep_resnet(
                 batch_initial,
                 batch_sequences,
                 config.rollout_steps,
-                position_scale,
-                velocity_scale,
+                scales.position,
+                scales.velocity,
                 step_weights.clone(),
             );
             
-            train_batch_losses.push(batch_loss);
+            total_train_loss += batch_loss * (end_idx - start_idx) as f32;
         }
         
-        let train_loss = train_batch_losses.iter().sum::<f32>() / train_batch_losses.len() as f32;
+        let train_loss = total_train_loss / n_train as f32;
 
         // Validation phase - use full validation set (it's small enough)
         let val_loss = trainer.val_multistep_batch(
             val_initial.clone(),
             val_sequences.clone(),
             config.rollout_steps,
-            position_scale,
-            velocity_scale,
+            scales.position,
+            scales.velocity,
             step_weights.clone(),
         );
 
@@ -415,9 +407,6 @@ pub fn train_multistep_curriculum(
         NormalizationStats::load_json(&stats_path).context("Failed to load normalization stats")?;
     let scales = RolloutScales::from_normalization_stats(&norm_stats)?;
 
-    let position_scale = (scales.position[0] + scales.position[1] + scales.position[2]) / 3.0;
-    let velocity_scale = (scales.velocity[0] + scales.velocity[1] + scales.velocity[2]) / 3.0;
-
     // Initialize trainer once
     println!("\nInitializing ResNet model and optimizer...");
     let mut trainer = PhysicsResNetTrainer::new(base_config.clone(), device.clone());
@@ -464,7 +453,8 @@ pub fn train_multistep_curriculum(
         let step_weights = Some(crate::exponential_weights(phase.rollout_steps, 1.5));
 
         let batch_size = phase.batch_size;
-        let num_train_batches = (n_train + batch_size - 1) / batch_size;
+        anyhow::ensure!(batch_size > 0, "Batch size must be positive");
+        let num_train_batches = n_train.div_ceil(batch_size);
 
         println!("\nPhase {} Configuration:", phase_idx + 1);
         println!("  Rollout Steps: {}", phase.rollout_steps);
@@ -484,14 +474,10 @@ pub fn train_multistep_curriculum(
             cumulative_epoch += 1;
 
             // Training phase - mini-batches
-            let mut train_batch_losses = Vec::new();
+            let mut total_train_loss = 0.0;
             for batch_idx in 0..num_train_batches {
                 let start_idx = batch_idx * batch_size;
                 let end_idx = (start_idx + batch_size).min(n_train);
-
-                if end_idx - start_idx < batch_size / 2 {
-                    continue;
-                }
 
                 let batch_initial =
                     train_initial.clone().slice([start_idx..end_idx, 0..13]);
@@ -503,24 +489,23 @@ pub fn train_multistep_curriculum(
                     batch_initial,
                     batch_sequences,
                     phase.rollout_steps,
-                    position_scale,
-                    velocity_scale,
+                    scales.position,
+                    scales.velocity,
                     step_weights.clone(),
                 );
 
-                train_batch_losses.push(batch_loss);
+                total_train_loss += batch_loss * (end_idx - start_idx) as f32;
             }
 
-            let train_loss =
-                train_batch_losses.iter().sum::<f32>() / train_batch_losses.len() as f32;
+            let train_loss = total_train_loss / n_train as f32;
 
             // Validation phase
             let val_loss = trainer.val_multistep_batch(
                 val_initial.clone(),
                 val_sequences.clone(),
                 phase.rollout_steps,
-                position_scale,
-                velocity_scale,
+                scales.position,
+                scales.velocity,
                 step_weights.clone(),
             );
 
