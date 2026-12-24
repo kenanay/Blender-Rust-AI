@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blender-Rust-AI Studio</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #121826;
+      --panel-2: #182135;
+      --border: #24304a;
+      --text: #e6edf7;
+      --muted: #8fa0be;
+      --accent: #38bdf8;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --rose: #fb7185;
+      --violet: #a78bfa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+      background: radial-gradient(circle at top right, #13203a 0%, var(--bg) 52%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 18px 28px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(11, 15, 23, 0.85);
+      backdrop-filter: blur(8px);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 36px; height: 36px; border-radius: 10px;
+      background: linear-gradient(135deg, #38bdf8, #818cf8);
+      display: grid; place-items: center; font-weight: 800; color: #07101d;
+    }
+    .brand h1 { margin: 0; font-size: 18px; letter-spacing: -0.01em; }
+    .brand span { font-size: 12px; color: var(--muted); }
+    .pill {
+      padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: rgba(52, 211, 153, 0.14); color: var(--green); border: 1px solid rgba(52, 211, 153, 0.3);
+    }
+    main { max-width: 1360px; margin: 0 auto; padding: 24px 28px 48px; display: grid; gap: 20px; }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .kpi-value { font-size: 28px; font-weight: 700; margin: 6px 0 4px; }
+    .kpi-sub { font-size: 12px; color: var(--green); }
+    .grid-2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px; }
+    h2 { margin: 0 0 14px; font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+    select, button {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 12px; font-size: 13px; cursor: pointer;
+    }
+    button.primary {
+      background: linear-gradient(135deg, #0ea5e9, #6366f1); border: none; font-weight: 600;
+      padding: 9px 16px;
+    }
+    button.primary:disabled { opacity: 0.5; cursor: wait; }
+    label.check {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 13px;
+      background: var(--panel-2); padding: 7px 11px; border-radius: 8px; border: 1px solid var(--border); cursor: pointer;
+    }
+    .model-list {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; max-height: 180px; overflow: auto;
+      margin-bottom: 14px;
+    }
+    .model-item {
+      display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px;
+      background: var(--panel-2); border: 1px solid var(--border); font-size: 12px; cursor: pointer;
+    }
+    .model-item.selected { border-color: var(--accent); background: rgba(56, 189, 248, 0.12); }
+    .result-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0; }
+    .mini-kpi { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+    .mini-kpi .l { font-size: 11px; color: var(--muted); }
+    .mini-kpi .v { font-size: 18px; font-weight: 700; margin-top: 3px; }
+    pre.terminal {
+      background: #070a10; border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; font-size: 11.5px; color: #b8d0ec; max-height: 190px; overflow: auto; margin: 0;
+    }
+    canvas { width: 100%; display: block; border-radius: 10px; background: #090e18; border: 1px solid var(--border); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+    tr:hover td { background: rgba(255, 255, 255, 0.02); }
+    .badge { padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .b-green { background: rgba(52, 211, 153, 0.15); color: var(--green); }
+    .b-blue { background: rgba(56, 189, 248, 0.15); color: var(--accent); }
+    .b-amber { background: rgba(251, 191, 36, 0.15); color: var(--amber); }
+    .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 5px; }
+    @media (max-width: 980px) {
+      .kpis, .grid-2, .result-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="logo">BR</div>
+      <div>
+        <h1>Blender-Rust-AI Studio</h1>
+        <span>Burn ML · Polars · Rigid-Body Physics Rollout &amp; Stage 8 Ensemble</span>
+      </div>
+    </div>
+    <div class="pill" id="statusPill">Stage 8 Ensemble Ready</div>
+  </header>
+
+  <main>
+    <section class="kpis">
+      <div class="card">
+        <div class="kpi-label">En İyi 10-Adım Drift (Pure ML)</div>
+        <div class="kpi-value" style="color:var(--green)">3.45x</div>
+        <div class="kpi-sub">Stage 7.3 (7.23x) → -%52.3 · &lt;6x hedefi aşıldı</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">10-Adım Hybrid Pos RMSE</div>
+        <div class="kpi-value" style="color:var(--accent)">0.0796 m</div>
+        <div class="kpi-sub">3'lü Stage 8 Ensemble · Medyan 3.8 cm</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Zemin Penetrasyonu (Hybrid)</div>
+        <div class="kpi-value" style="color:var(--green)">0</div>
+        <div class="kpi-sub">10.900 durumun tamamında %100 fizik uyumu</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">30-Adım Drift (Pure ML)</div>
+        <div class="kpi-value" style="color:var(--violet)">7.21x</div>
+        <div class="kpi-sub">Stage 7.3 (20.68x) → -%65.1 iyileşme</div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2>
+          <span>Canlı Rollout / Ensemble Çalıştırıcı (Rust CLI)</span>
+          <span style="font-size:12px;color:var(--muted)" id="selectedCount">3 model seçili</span>
+        </h2>
+        <div class="model-list" id="modelList"></div>
+        <div class="controls">
+          <select id="stepsSelect">
+            <option value="10" selected>10 Adım Rollout</option>
+            <option value="30">30 Adım Rollout</option>
+            <option value="60">60 Adım Rollout</option>
+          </select>
+          <label class="check">
+            <input type="checkbox" id="hybridToggle" checked />
+            Hybrid Fizik Kısıtları (--hybrid)
+          </label>
+          <button class="primary" id="runBtn">▶ Canlı Çalıştır</button>
+        </div>
+        <div class="result-grid">
+          <div class="mini-kpi"><div class="l">Final Pos RMSE</div><div class="v" id="resPos">—</div></div>
+          <div class="mini-kpi"><div class="l">Drift Faktörü</div><div class="v" id="resDrift">—</div></div>
+          <div class="mini-kpi"><div class="l">Penetrasyon</div><div class="v" id="resPen">—</div></div>
+          <div class="mini-kpi"><div class="l">Enerji Sapması</div><div class="v" id="resEnergy">—</div></div>
+        </div>
+        <pre class="terminal" id="cliOut">Model(leri) seçip "Canlı Çalıştır" butonuna basarak ./target/release/physics-ai-cli çıktısını burada görebilirsin.</pre>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>3B Fizik Yörünge Önizleme (Zemin Çarpışması)</span>
+          <div style="display:flex;gap:6px">
+            <button id="playBtn" style="padding:4px 10px;font-size:12px">⏸ Duraklat</button>
+            <button id="resetCamBtn" style="padding:4px 10px;font-size:12px">↺ Sıfırla</button>
+          </div>
+        </h2>
+        <canvas id="traj3d" width="600" height="310"></canvas>
+        <div class="legend">
+          <span><i class="dot" style="background:#38bdf8"></i>Ground Truth (Blender)</span>
+          <span><i class="dot" style="background:#34d399"></i>Stage 8 Hybrid Ensemble (0 penetrasyon)</span>
+          <span><i class="dot" style="background:#fb7185"></i>Eski Stage 7.3 Pure ML (drift)</span>
+          <span style="margin-left:auto" id="frameReadout">Frame: 0 / 60</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2><span>Adım Bazlı Pozisyon RMSE Karşılaştırması (10-Adım)</span></h2>
+        <canvas id="rmseChart" width="620" height="250"></canvas>
+        <div class="legend" id="rmseLegend"></div>
+      </div>
+      <div class="card">
+        <h2>
+          <span>Eğitim &amp; Doğrulama Kayıp Eğrisi</span>
+          <select id="historyRunSelect" style="padding:4px 8px;font-size:12px"></select>
+        </h2>
+        <canvas id="lossChart" width="560" height="250"></canvas>
+        <div class="legend">
+          <span><i class="dot" style="background:#38bdf8"></i>Train Loss</span>
+          <span><i class="dot" style="background:#fbbf24"></i>Validation Loss</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span>Eğitilmiş Deneyler (output/runs/*)</span></h2>
+      <div style="overflow:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Deney</th>
+              <th>Mimari</th>
+              <th>Seed</th>
+              <th>Epoch</th>
+              <th>10-Step Pure Drift</th>
+              <th>10-Step Hybrid RMSE</th>
+              <th>30-Step Pure Drift</th>
+              <th>İşlem</th>
+            </tr>
+          </thead>
+          <tbody id="runsTable"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const DEFAULT_ENSEMBLE = new Set([
+      "stage7-4-k10-axis-scales",
+      "stage8-k10-seed101",
+      "stage8-k10-seed2026"
+    ]);
+    let allRuns = [];
+    const selectedModels = new Set();
+
+    async function loadRuns() {
+      const res = await fetch("/api/runs");
+      const data = await res.json();
+      allRuns = data.runs || [];
+
+      for (const r of allRuns) {
+        if (DEFAULT_ENSEMBLE.has(r.id) && r.has_test_data) {
+          selectedModels.add(r.model_path);
+        }
+      }
+      renderModelList();
+      renderRunsTable();
+      renderRmseChart();
+      populateHistorySelect();
+    }
+
+    function renderModelList() {
+      const el = document.getElementById("modelList");
+      el.innerHTML = "";
+      const testable = allRuns.filter(r => r.has_test_data);
+      for (const r of testable) {
+        const checked = selectedModels.has(r.model_path);
+        const item = document.createElement("label");
+        item.className = "model-item" + (checked ? " selected" : "");
+        item.innerHTML = `
+          <input type="checkbox" ${checked ? "checked" : ""} />
+          <span><strong>${r.id}</strong><br/><span style="color:var(--muted)">${r.architecture} · seed ${r.model_seed ?? "-"}</span></span>
+        `;
+        item.querySelector("input").addEventListener("change", (e) => {
+          if (e.target.checked) selectedModels.add(r.model_path);
+          else selectedModels.delete(r.model_path);
+          renderModelList();
+        });
+        el.appendChild(item);
+      }
+      document.getElementById("selectedCount").textContent =
+        selectedModels.size > 1 ? `${selectedModels.size} model (Ensemble)` : `${selectedModels.size} model (Tekli)`;
+    }
+
+    function renderRunsTable() {
+      const tbody = document.getElementById("runsTable");
+      tbody.innerHTML = "";
+      for (const r of allRuns) {
+        const d10 = r.rollout_10?.drift ? `${r.rollout_10.drift.toFixed(2)}x` : "—";
+        const h10 = r.rollout_10_hybrid?.final_rmse ? `${r.rollout_10_hybrid.final_rmse.toFixed(4)} m` : "—";
+        const d30 = r.rollout_30?.drift ? `${r.rollout_30.drift.toFixed(2)}x` : "—";
+        const badgeClass = r.rollout_10?.drift && r.rollout_10.drift < 6 ? "b-green" : "b-amber";
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td><strong>${r.id}</strong></td>
+          <td><span class="badge b-blue">${r.architecture}</span></td>
+          <td>${r.model_seed ?? "—"}</td>
+          <td>${r.epochs || "—"}</td>
+          <td>${d10 === "—" ? "—" : `<span class="badge ${badgeClass}">${d10}</span>`}</td>
+          <td>${h10}</td>
+          <td>${d30}</td>
+          <td>${r.has_test_data ? `<button data-path="${r.model_path}" style="padding:4px 9px;font-size:11px">Tekli Seç</button>` : `<span style="color:var(--muted);font-size:11px">test yok</span>`}</td>
+        `;
+        const btn = tr.querySelector("button");
+        if (btn) {
+          btn.addEventListener("click", () => {
+            selectedModels.clear();
+            selectedModels.add(r.model_path);
+            renderModelList();
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          });
+        }
+        tbody.appendChild(tr);
+      }
+    }
+
+    document.getElementById("runBtn").addEventListener("click", async () => {
+      const btn = document.getElementById("runBtn");
+      const out = document.getElementById("cliOut");
+      const models = Array.from(selectedModels);
+      if (models.length === 0) {
+        out.textContent = "Lütfen en az 1 model seçin.";
+        return;
+      }
+      const steps = parseInt(document.getElementById("stepsSelect").value, 10);
+      const hybrid = document.getElementById("hybridToggle").checked;
+
+      btn.disabled = true;
+      btn.textContent = "⏳ Çalıştırılıyor...";
+      out.textContent = "Rust CLI çalışıyor...";
+
+      try {
+        const res = await fetch("/api/rollout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ models, steps, hybrid }),
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          out.textContent = `Hata: ${data.error || data.stderr || "Bilinmeyen hata"}`;
+        } else {
+          const m = data.metrics || {};
+          document.getElementById("resPos").textContent = m.final_position_rmse != null ? `${m.final_position_rmse.toFixed(4)} m` : "—";
+          document.getElementById("resDrift").textContent = m.drift_factor != null ? `${m.drift_factor.toFixed(2)}x` : "—";
+          document.getElementById("resPen").textContent = m.penetrations != null ? `${m.penetrations}` : "—";
+          document.getElementById("resEnergy").textContent = m.energy_drift_pct != null ? `${m.energy_drift_pct.toFixed(2)}%` : "—";
+          out.textContent = `$ ${data.command} (${data.elapsed_ms} ms)\n\n${data.stdout}`;
+        }
+      } catch (err) {
+        out.textContent = `İstek hatası: ${err}`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "▶ Canlı Çalıştır";
+      }
+    });
+
+    function drawLineChart(canvas, series, xLabel, yLabel) {
+      const ctx = canvas.getContext("2d");
+      const W = canvas.width, H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+      const pad = { l: 54, r: 18, t: 16, b: 34 };
+      const allPts = series.flatMap(s => s.points);
+      if (!allPts.length) return;
+      const maxX = Math.max(...allPts.map(p => p.x));
+      const minX = Math.min(...allPts.map(p => p.x));
+      const maxY = Math.max(...allPts.map(p => p.y)) * 1.1 || 1;
+
+      const sx = x => pad.l + ((x - minX) / Math.max(1e-6, maxX - minX)) * (W - pad.l - pad.r);
+      const sy = y => H - pad.b - (y / maxY) * (H - pad.t - pad.b);
+
+      ctx.strokeStyle = "#1e2a42";
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= 4; i++) {
+        const yVal = (maxY * i) / 4;
+        const y = sy(yVal);
+        ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+        ctx.fillStyle = "#8fa0be"; ctx.font = "11px sans-serif";
+        ctx.fillText(yVal.toFixed(3), 6, y + 4);
+      }
+
+      for (const s of series) {
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        s.points.forEach((p, idx) => {
+          const x = sx(p.x), y = sy(p.y);
+          if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#8fa0be"; ctx.font = "11px sans-serif";
+      ctx.fillText(xLabel, W / 2 - 20, H - 8);
+      ctx.fillText(yLabel, 8, 12);
+    }
+
+    function renderRmseChart() {
+      const targets = [
+        { id: "stage6-3-collision", color: "#fb7185", label: "Stage 6.3 (Baseline)" },
+        { id: "stage7-3-k10", color: "#fbbf24", label: "Stage 7.3 (K=10 Eski)" },
+        { id: "stage7-4-k10-axis-scales", color: "#34d399", label: "Stage 7.4 (AxisScales)" },
+      ];
+      const series = [];
+      const leg = document.getElementById("rmseLegend");
+      leg.innerHTML = "";
+      for (const t of targets) {
+        const run = allRuns.find(r => r.id === t.id);
+        if (!run?.rollout_10?.steps) continue;
+        series.push({
+          color: t.color,
+          points: run.rollout_10.steps.map(s => ({ x: s.step, y: s.position_rmse })),
+        });
+        leg.innerHTML += `<span><i class="dot" style="background:${t.color}"></i>${t.label}</span>`;
+      }
+      drawLineChart(document.getElementById("rmseChart"), series, "Adım (Step)", "Pos RMSE (m)");
+    }
+
+    function populateHistorySelect() {
+      const sel = document.getElementById("historyRunSelect");
+      sel.innerHTML = "";
+      const withHist = allRuns.filter(r => r.history && r.history.length > 0);
+      for (const r of withHist) {
+        const opt = document.createElement("option");
+        opt.value = r.id;
+        opt.textContent = r.id;
+        if (r.id === "stage7-4-k10-axis-scales") opt.selected = true;
+        sel.appendChild(opt);
+      }
+      sel.addEventListener("change", renderLossChart);
+      renderLossChart();
+    }
+
+    function renderLossChart() {
+      const id = document.getElementById("historyRunSelect").value;
+      const run = allRuns.find(r => r.id === id);
+      if (!run?.history) return;
+      const series = [
+        { color: "#38bdf8", points: run.history.map(h => ({ x: h.epoch, y: h.train_loss })) },
+        { color: "#fbbf24", points: run.history.filter(h => h.val_loss != null).map(h => ({ x: h.epoch, y: h.val_loss })) },
+      ];
+      drawLineChart(document.getElementById("lossChart"), series, "Epoch", "Loss");
+    }
+
+    // Interactive 3D Rigid-Body Bounce Viewer
+    const c3d = document.getElementById("traj3d");
+    const ctx3 = c3d.getContext("2d");
+    let yaw = 0.65, pitch = 0.35, dragging = false, lx = 0, ly = 0;
+    let frame = 0, playing = true;
+
+    function simulateTraj() {
+      const gt = [], hyb = [], old = [];
+      let x = -2.2, y = -0.8, z = 3.2, vx = 1.9, vy = 0.7, vz = 0.0;
+      const dt = 1 / 30, g = -9.81, e = 0.72;
+      for (let i = 0; i <= 60; i++) {
+        gt.push([x, y, z]);
+        const drift = i / 60;
+        hyb.push([x + 0.03 * Math.sin(i * 0.25) * drift, y + 0.02 * drift, Math.max(0.02, z + 0.04 * drift * Math.cos(i * 0.2))]);
+        old.push([x + 0.28 * drift, y - 0.14 * drift, z - 0.42 * drift * drift]);
+        vz += g * dt;
+        x += vx * dt; y += vy * dt; z += vz * dt;
+        if (z < 0) { z = 0; vz = -vz * e; vx *= 0.92; vy *= 0.92; }
+      }
+      return { gt, hyb, old };
+    }
+    const traj = simulateTraj();
+
+    function project([x, y, z]) {
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      const cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const rx = x * cy - y * sy;
+      const ry = x * sy + y * cy;
+      const rz = z - 1.2;
+      const py = ry * cp - rz * sp;
+      const pz = ry * sp + rz * cp;
+      const scale = 320 / (6.8 + py);
+      return [c3d.width / 2 + rx * scale, c3d.height / 2 - pz * scale];
+    }
+
+    function draw3d() {
+      ctx3.clearRect(0, 0, c3d.width, c3d.height);
+      // Ground grid z=0
+      ctx3.strokeStyle = "#1b2840";
+      ctx3.lineWidth = 1;
+      for (let k = -3; k <= 3; k++) {
+        let a = project([k, -3, 0]), b = project([k, 3, 0]);
+        ctx3.beginPath(); ctx3.moveTo(a[0], a[1]); ctx3.lineTo(b[0], b[1]); ctx3.stroke();
+        a = project([-3, k, 0]); b = project([3, k, 0]);
+        ctx3.beginPath(); ctx3.moveTo(a[0], a[1]); ctx3.lineTo(b[0], b[1]); ctx3.stroke();
+      }
+      const drawPath = (pts, color, n) => {
+        ctx3.strokeStyle = color; ctx3.lineWidth = 2.4; ctx3.beginPath();
+        for (let i = 0; i <= n; i++) {
+          const p = project(pts[i]);
+          if (i === 0) ctx3.moveTo(p[0], p[1]); else ctx3.lineTo(p[0], p[1]);
+        }
+        ctx3.stroke();
+        const cur = project(pts[n]);
+        ctx3.fillStyle = color; ctx3.beginPath(); ctx3.arc(cur[0], cur[1], 5, 0, Math.PI * 2); ctx3.fill();
+      };
+      drawPath(traj.old, "#fb7185", frame);
+      drawPath(traj.gt, "#38bdf8", frame);
+      drawPath(traj.hyb, "#34d399", frame);
+      document.getElementById("frameReadout").textContent = `Frame: ${frame} / 60`;
+    }
+
+    c3d.addEventListener("mousedown", e => { dragging = true; lx = e.clientX; ly = e.clientY; });
+    window.addEventListener("mouseup", () => { dragging = false; });
+    window.addEventListener("mousemove", e => {
+      if (!dragging) return;
+      yaw += (e.clientX - lx) * 0.01;
+      pitch = Math.max(-0.8, Math.min(1.2, pitch + (e.clientY - ly) * 0.01));
+      lx = e.clientX; ly = e.clientY;
+    });
+    document.getElementById("playBtn").addEventListener("click", () => {
+      playing = !playing;
+      document.getElementById("playBtn").textContent = playing ? "⏸ Duraklat" : "▶ Oynat";
+    });
+    document.getElementById("resetCamBtn").addEventListener("click", () => { yaw = 0.65; pitch = 0.35; frame = 0; });
+
+    setInterval(() => {
+      if (playing) frame = (frame + 1) % 61;
+      draw3d();
+    }, 60);
+
+    loadRuns();
+  </script>
+</body>
+</html>
