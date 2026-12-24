@@ -53,6 +53,7 @@ fn main() -> Result<()> {
         }
         "train-k10" => train_k10_command(args.get(2).map(Path::new)),
         "train-pinn" => train_pinn_command(args.get(2).map(Path::new)),
+        "train-temporal" => train_temporal_command(args.get(2).map(Path::new)),
         "evaluate" => {
             if args.len() < 3 {
                 eprintln!("Hata: Model yolu gerekli");
@@ -167,6 +168,7 @@ fn print_usage() {
     println!("  train-curriculum [run_dir] [--fast]  Curriculum learning (K=3→5→7)");
     println!("  train-k10 [run_dir]       Direct K=10 multi-step training (Stage 7.3)");
     println!("  train-pinn [run_dir]      Physics-Informed K=10 training (Stage 9 PINN)");
+    println!("  train-temporal [run_dir]  Stage 9 Temporal GRU K=10 training");
     println!("  evaluate <model_path>     Eğitilmiş modeli test setinde değerlendirir");
     println!("  rollout <model> <steps> [options]  Sliding-window rollout evaluation");
     println!("  rollout-suite <model> [options]    Run 10/30/60-step evaluations");
@@ -855,6 +857,64 @@ fn train_k10_command(explicit_run_dir: Option<&Path>) -> Result<()> {
 
 fn train_pinn_command(explicit_run_dir: Option<&Path>) -> Result<()> {
     train_k10_with_config(explicit_run_dir, training::MultiStepConfig::stage9_pinn_k10(), true)
+}
+
+fn train_temporal_command(explicit_run_dir: Option<&Path>) -> Result<()> {
+    use burn::tensor::Device;
+    use experiment::{resolve_existing_run_dir, ExperimentManifest, TrainingConfigRecord};
+    use training::{save_training_history_to_csv, train_multistep_temporal, MultiStepConfig};
+
+    println!("🧠 Stage 9: Temporal GRU (PhysicsTemporalNet) K=10 Training\n");
+
+    let run_dir = resolve_existing_run_dir(explicit_run_dir)?;
+    let mut manifest = ExperimentManifest::load(&run_dir)?;
+    manifest.verify_contract()?;
+
+    if manifest.artifacts.contains_key("model") {
+        anyhow::bail!(
+            "Experiment '{}' is already trained. Create a new run directory instead.",
+            manifest.experiment_id
+        );
+    }
+
+    let train_path = manifest.verify_artifact("train_data", &run_dir)?;
+    let val_path = manifest.verify_artifact("validation_data", &run_dir)?;
+    let stats_path = manifest.verify_artifact("normalization_stats", &run_dir)?;
+    let model_path = run_dir.join("best_model.bin");
+    let history_path = run_dir.join("training_history.csv");
+
+    let device = Device::default();
+    device.seed(manifest.model_seed);
+    let device = device.autodiff();
+
+    let mut config = MultiStepConfig::stage9_pinn_k10();
+    config.base_config.max_epochs = 45;
+    config.base_config.patience = 12;
+
+    let history = train_multistep_temporal(
+        &train_path,
+        &val_path,
+        &stats_path,
+        &model_path,
+        config.clone(),
+        device,
+    )?;
+
+    save_training_history_to_csv(&history, &history_path)?;
+    manifest.model_architecture = "temporal".to_owned();
+    manifest.training_config = Some(TrainingConfigRecord {
+        learning_rate: config.base_config.learning_rate,
+        batch_size: config.base_config.batch_size,
+        max_epochs: config.base_config.max_epochs,
+        patience: config.base_config.patience,
+        weight_decay: config.base_config.weight_decay,
+    });
+    manifest.record_artifact("model", &run_dir, &model_path)?;
+    manifest.record_artifact("training_history", &run_dir, &history_path)?;
+    manifest.status = "trained".to_owned();
+    manifest.save(&run_dir)?;
+    println!("✅ Temporal GRU training complete: {}", model_path.display());
+    Ok(())
 }
 
 fn train_k10_with_config(

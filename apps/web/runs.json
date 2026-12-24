@@ -7508,6 +7508,530 @@
       }
     },
     {
+      "id": "stage9-temporal-gru",
+      "experiment_id": "stage9-temporal-gru",
+      "architecture": "temporal",
+      "status": "rollout_evaluated",
+      "model_seed": 42,
+      "model_path": "output/runs/stage9-temporal-gru/best_model.bin",
+      "has_test_data": true,
+      "epochs": 45,
+      "history": [
+        {
+          "epoch": 1,
+          "train_loss": 3.9038658142089844,
+          "val_loss": null
+        },
+        {
+          "epoch": 2,
+          "train_loss": 1.1435651779174805,
+          "val_loss": null
+        },
+        {
+          "epoch": 3,
+          "train_loss": 0.7528311610221863,
+          "val_loss": null
+        },
+        {
+          "epoch": 4,
+          "train_loss": 0.5743892192840576,
+          "val_loss": null
+        },
+        {
+          "epoch": 5,
+          "train_loss": 0.6014335751533508,
+          "val_loss": null
+        },
+        {
+          "epoch": 6,
+          "train_loss": 0.48700422048568726,
+          "val_loss": null
+        },
+        {
+          "epoch": 7,
+          "train_loss": 0.41154956817626953,
+          "val_loss": null
+        },
+        {
+          "epoch": 8,
+          "train_loss": 0.4152914881706238,
+          "val_loss": null
+        },
+        {
+          "epoch": 9,
+          "train_loss": 0.3515796959400177,
+          "val_loss": null
+        },
+        {
+          "epoch": 10,
+          "train_loss": 0.34279385209083557,
+          "val_loss": null
+        },
+        {
+          "epoch": 11,
+          "train_loss": 0.31826862692832947,
+          "val_loss": null
+        },
+        {
+          "epoch": 12,
+          "train_loss": 0.3157665431499481,
+          "val_loss": null
+        },
+        {
+          "epoch": 13,
+          "train_loss": 0.2643361985683441,
+          "val_loss": null
+        },
+        {
+          "epoch": 14,
+          "train_loss": 0.370819628238678,
+          "val_loss": null
+        },
+        {
+          "epoch": 15,
+          "train_loss": 0.295681357383728,
+          "val_loss": null
+        },
+        {
+          "epoch": 16,
+          "train_loss": 0.2710346281528473,
+          "val_loss": null
+        },
+        {
+          "epoch": 17,
+          "train_loss": 0.25088194012641907,
+          "val_loss": null
+        },
+        {
+          "epoch": 18,
+          "train_loss": 0.2674899399280548,
+          "val_loss": null
+        },
+        {
+          "epoch": 19,
+          "train_loss": 0.3992536962032318,
+          "val_loss": null
+        },
+        {
+          "epoch": 20,
+          "train_loss": 0.23936709761619568,
+          "val_loss": null
+        },
+        {
+          "epoch": 21,
+          "train_loss": 0.2527157664299011,
+          "val_loss": null
+        },
+        {
+          "epoch": 22,
+          "train_loss": 0.23851527273654938,
+          "val_loss": null
+        },
+        {
+          "epoch": 23,
+          "train_loss": 0.2610192894935608,
+          "val_loss": null
+        },
+        {
+          "epoch": 24,
+          "train_loss": 0.22678661346435547,
+          "val_loss": null
+        },
+        {
+          "epoch": 25,
+          "train_loss": 0.21952451765537262,
+          "val_loss": null
+        },
+        {
+          "epoch": 26,
+          "train_loss": 0.21316851675510406,
+          "val_loss": null
+        },
+        {
+          "epoch": 27,
+          "train_loss": 0.21603602170944214,
+          "val_loss": null
+        },
+        {
+          "epoch": 28,
+          "train_loss": 0.29674190282821655,
+          "val_loss": null
+        },
+        {
+          "epoch": 29,
+          "train_loss": 0.2821422815322876,
+          "val_loss": null
+        },
+        {
+          "epoch": 30,
+          "train_loss": 0.29510700702667236,
+          "val_loss": null
+        },
+        {
+          "epoch": 31,
+          "train_loss": 0.3317694067955017,
+          "val_loss": null
+        },
+        {
+          "epoch": 32,
+          "train_loss": 0.20461061596870422,
+          "val_loss": null
+        },
+        {
+          "epoch": 33,
+          "train_loss": 0.20095574855804443,
+          "val_loss": null
+        },
+        {
+          "epoch": 34,
+          "train_loss": 0.19010861217975616,
+          "val_loss": null
+        },
+        {
+          "epoch": 35,
+          "train_loss": 0.20037849247455597,
+          "val_loss": null
+        },
+        {
+          "epoch": 36,
+          "train_loss": 0.18880124390125275,
+          "val_loss": null
+        },
+        {
+          "epoch": 37,
+          "train_loss": 0.20077693462371826,
+          "val_loss": null
+        },
+        {
+          "epoch": 38,
+          "train_loss": 0.2519002854824066,
+          "val_loss": null
+        },
+        {
+          "epoch": 39,
+          "train_loss": 0.229756698012352,
+          "val_loss": null
+        },
+        {
+          "epoch": 40,
+          "train_loss": 0.22355936467647552,
+          "val_loss": null
+        },
+        {
+          "epoch": 41,
+          "train_loss": 0.16004112362861633,
+          "val_loss": null
+        },
+        {
+          "epoch": 42,
+          "train_loss": 0.18855102360248566,
+          "val_loss": null
+        },
+        {
+          "epoch": 43,
+          "train_loss": 0.2102920562028885,
+          "val_loss": null
+        },
+        {
+          "epoch": 44,
+          "train_loss": 0.14690183103084564,
+          "val_loss": null
+        },
+        {
+          "epoch": 45,
+          "train_loss": 0.1874014288187027,
+          "val_loss": null
+        }
+      ],
+      "rollout_10": {
+        "steps": [
+          {
+            "step": 1,
+            "position_rmse": 0.017550088465213776,
+            "velocity_rmse": 0.6885619163513184
+          },
+          {
+            "step": 2,
+            "position_rmse": 0.03246025741100311,
+            "velocity_rmse": 0.477299302816391
+          },
+          {
+            "step": 3,
+            "position_rmse": 0.05221811681985855,
+            "velocity_rmse": 0.33109134435653687
+          },
+          {
+            "step": 4,
+            "position_rmse": 0.0603039488196373,
+            "velocity_rmse": 0.33382123708724976
+          },
+          {
+            "step": 5,
+            "position_rmse": 0.0668138712644577,
+            "velocity_rmse": 0.3393747806549072
+          },
+          {
+            "step": 6,
+            "position_rmse": 0.07337287068367004,
+            "velocity_rmse": 0.3420770764350891
+          },
+          {
+            "step": 7,
+            "position_rmse": 0.0800243690609932,
+            "velocity_rmse": 0.3418252468109131
+          },
+          {
+            "step": 8,
+            "position_rmse": 0.08673227578401566,
+            "velocity_rmse": 0.3387714922428131
+          },
+          {
+            "step": 9,
+            "position_rmse": 0.093514084815979,
+            "velocity_rmse": 0.3326481878757477
+          },
+          {
+            "step": 10,
+            "position_rmse": 0.10036937147378922,
+            "velocity_rmse": 0.3259110450744629
+          }
+        ],
+        "step1_rmse": 0.017550088465213776,
+        "final_rmse": 0.10036937147378922,
+        "final_vel_rmse": 0.3259110450744629,
+        "drift": 5.719023677443704
+      },
+      "rollout_10_hybrid": {
+        "steps": [
+          {
+            "step": 1,
+            "position_rmse": 0.0174398235976696,
+            "velocity_rmse": 0.6049279570579529
+          },
+          {
+            "step": 2,
+            "position_rmse": 0.032780274748802185,
+            "velocity_rmse": 0.4684446156024933
+          },
+          {
+            "step": 3,
+            "position_rmse": 0.049402035772800446,
+            "velocity_rmse": 0.33099356293678284
+          },
+          {
+            "step": 4,
+            "position_rmse": 0.05780071020126343,
+            "velocity_rmse": 0.333768755197525
+          },
+          {
+            "step": 5,
+            "position_rmse": 0.064884252846241,
+            "velocity_rmse": 0.3391960561275482
+          },
+          {
+            "step": 6,
+            "position_rmse": 0.07186638563871384,
+            "velocity_rmse": 0.34181156754493713
+          },
+          {
+            "step": 7,
+            "position_rmse": 0.07882699370384216,
+            "velocity_rmse": 0.3415006399154663
+          },
+          {
+            "step": 8,
+            "position_rmse": 0.08576130121946335,
+            "velocity_rmse": 0.33840543031692505
+          },
+          {
+            "step": 9,
+            "position_rmse": 0.09270205348730087,
+            "velocity_rmse": 0.3322637379169464
+          },
+          {
+            "step": 10,
+            "position_rmse": 0.09966343641281128,
+            "velocity_rmse": 0.32551145553588867
+          }
+        ],
+        "step1_rmse": 0.0174398235976696,
+        "final_rmse": 0.09966343641281128,
+        "final_vel_rmse": 0.32551145553588867,
+        "drift": 5.714704386466892
+      },
+      "rollout_30": {
+        "steps": [
+          {
+            "step": 1,
+            "position_rmse": 0.019195646047592163,
+            "velocity_rmse": 0.7559822201728821
+          },
+          {
+            "step": 2,
+            "position_rmse": 0.03545478731393814,
+            "velocity_rmse": 0.520354151725769
+          },
+          {
+            "step": 3,
+            "position_rmse": 0.057113874703645706,
+            "velocity_rmse": 0.35602474212646484
+          },
+          {
+            "step": 4,
+            "position_rmse": 0.06589412689208984,
+            "velocity_rmse": 0.3612755537033081
+          },
+          {
+            "step": 5,
+            "position_rmse": 0.0729428231716156,
+            "velocity_rmse": 0.36965617537498474
+          },
+          {
+            "step": 6,
+            "position_rmse": 0.08003486692905426,
+            "velocity_rmse": 0.37341487407684326
+          },
+          {
+            "step": 7,
+            "position_rmse": 0.08723722398281097,
+            "velocity_rmse": 0.37343692779541016
+          },
+          {
+            "step": 8,
+            "position_rmse": 0.09450718760490417,
+            "velocity_rmse": 0.36993709206581116
+          },
+          {
+            "step": 9,
+            "position_rmse": 0.10186519473791122,
+            "velocity_rmse": 0.36271733045578003
+          },
+          {
+            "step": 10,
+            "position_rmse": 0.10931266844272614,
+            "velocity_rmse": 0.3544824719429016
+          },
+          {
+            "step": 11,
+            "position_rmse": 0.11669833958148956,
+            "velocity_rmse": 0.35250407457351685
+          },
+          {
+            "step": 12,
+            "position_rmse": 0.12411532551050186,
+            "velocity_rmse": 0.36380627751350403
+          },
+          {
+            "step": 13,
+            "position_rmse": 0.13165022432804108,
+            "velocity_rmse": 0.3850709795951843
+          },
+          {
+            "step": 14,
+            "position_rmse": 0.1391565352678299,
+            "velocity_rmse": 0.4133504331111908
+          },
+          {
+            "step": 15,
+            "position_rmse": 0.1465042680501938,
+            "velocity_rmse": 0.4421074688434601
+          },
+          {
+            "step": 16,
+            "position_rmse": 0.15371647477149963,
+            "velocity_rmse": 0.46709322929382324
+          },
+          {
+            "step": 17,
+            "position_rmse": 0.16088199615478516,
+            "velocity_rmse": 0.4869639277458191
+          },
+          {
+            "step": 18,
+            "position_rmse": 0.16800861060619354,
+            "velocity_rmse": 0.5027773380279541
+          },
+          {
+            "step": 19,
+            "position_rmse": 0.17506489157676697,
+            "velocity_rmse": 0.5151747465133667
+          },
+          {
+            "step": 20,
+            "position_rmse": 0.18202944099903107,
+            "velocity_rmse": 0.5262687802314758
+          },
+          {
+            "step": 21,
+            "position_rmse": 0.1888599991798401,
+            "velocity_rmse": 0.5364342927932739
+          },
+          {
+            "step": 22,
+            "position_rmse": 0.19553107023239136,
+            "velocity_rmse": 0.5456271767616272
+          },
+          {
+            "step": 23,
+            "position_rmse": 0.2020360827445984,
+            "velocity_rmse": 0.5567431449890137
+          },
+          {
+            "step": 24,
+            "position_rmse": 0.20842595398426056,
+            "velocity_rmse": 0.5710604786872864
+          },
+          {
+            "step": 25,
+            "position_rmse": 0.21477174758911133,
+            "velocity_rmse": 0.588701605796814
+          },
+          {
+            "step": 26,
+            "position_rmse": 0.22107911109924316,
+            "velocity_rmse": 0.6098719835281372
+          },
+          {
+            "step": 27,
+            "position_rmse": 0.22738857567310333,
+            "velocity_rmse": 0.6343485116958618
+          },
+          {
+            "step": 28,
+            "position_rmse": 0.2337154597043991,
+            "velocity_rmse": 0.6614104509353638
+          },
+          {
+            "step": 29,
+            "position_rmse": 0.24006128311157227,
+            "velocity_rmse": 0.6909165978431702
+          },
+          {
+            "step": 30,
+            "position_rmse": 0.24639658629894257,
+            "velocity_rmse": 0.722521185874939
+          }
+        ],
+        "step1_rmse": 0.019195646047592163,
+        "final_rmse": 0.24639658629894257,
+        "final_vel_rmse": 0.722521185874939,
+        "drift": 12.836066350048673
+      },
+      "rollout_30_hybrid": null,
+      "compliance_10": {
+        "evaluated_states": 10900,
+        "penetration_count": 16,
+        "max_penetration_depth_m": 0.229869127,
+        "mean_abs_energy_drift_pct": 11.059435500000001
+      },
+      "compliance_10_hybrid": {
+        "evaluated_states": 10900,
+        "penetration_count": 0,
+        "max_penetration_depth_m": 0.0,
+        "mean_abs_energy_drift_pct": 11.0553078
+      }
+    },
+    {
       "id": "test-001",
       "experiment_id": "test-001",
       "architecture": "PhysicsMLP:13-64-64-6",

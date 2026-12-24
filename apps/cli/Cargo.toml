@@ -7,6 +7,12 @@ edition.workspace = true
 name = "physics-ai-cli"
 path = "src/main.rs"
 
+[features]
+default = []
+# Enable Apple Silicon Metal / Vulkan / DX12 acceleration via Burn WGPU:
+#   cargo build --release --bin physics-ai-cli --features gpu
+gpu = ["burn/wgpu"]
+
 [dependencies]
 schema = { path = "../../crates/schema" }
 ingest = { path = "../../crates/ingest" }

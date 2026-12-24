@@ -1,8 +1,8 @@
 # Blender-Rust-AI Platform Dokümantasyonu
 
-> **Sürüm:** v1.1.0 (Stage 8 Ensemble + Web Studio + GitHub Pages)  
+> **Sürüm:** v2.0.0 (Stage 9 PINN + Temporal GRU + 5'li Ensemble + Web Studio + Blender Add-on + GitHub Pages)  
 > **Canlı Demo:** https://kenanay.github.io/Blender-Rust-AI/  
-> **Teknoloji Yığını:** Rust · Burn ML · Polars/Parquet · Blender (Rigid-Body Physics) · Python · HTML5/Canvas
+> **Teknoloji Yığını:** Rust · Burn ML (CPU + opsiyonel `--features gpu` WGPU) · Polars/Parquet · Blender (Rigid-Body Physics + Add-on) · Python · HTML5/Canvas
 
 ---
 
@@ -61,17 +61,14 @@ flowchart LR
 
 Aynı çarpışma test seti (`1090` pencere @ 10-step, `890` pencere @ 30-step) üzerinde elde edilen doğrulanmış sonuçlar:
 
-| Metrik | Stage 6.3 (1-Step) | Stage 7.3 (Eski K=10) | Stage 7.4 (Tek `AxisScales`) | **Stage 8 (3'lü Ensemble)** |
-|---|---:|---:|---:|---:|
-| **10-step Pure ML Pos RMSE** | — | 0.2327 m | 0.1254 m | **0.1010 m** |
-| **10-step Pure ML Vel RMSE** | — | 1.6603 m/s | 0.4323 m/s | **0.3177 m/s** |
-| **10-step Pure ML Drift** | 9.32x | 7.23x | 3.49x | **3.45x** |
-| **10-step Hybrid Pos RMSE** | — | 0.2094 m | 0.1096 m | **0.0796 m** |
-| **10-step Hybrid Drift** | 9.20x | 8.74x | 5.73x | **4.47x** |
-| **10-step Hybrid Penetrasyon** | 0 | 0 | 0 | **0** |
-| **30-step Pure ML Pos RMSE** | — | 0.7160 m | 0.2870 m | **0.2318 m** |
-| **30-step Pure ML Drift** | 26.96x | 20.68x | 7.33x | **7.21x** |
-| **30-step Hybrid Pos RMSE** | — | — | 0.2763 m | **0.2121 m** |
+| Metrik | Stage 7.3 (Eski K=10) | Stage 7.4 (ResNet) | Stage 8 (3'lü ResNet) | Stage 9 PINN | **Stage 9 GRU (Tek)** | **Stage 9 (5'li Ensemble)** |
+|---|---:|---:|---:|---:|---:|---:|
+| **10-step Pure Pos RMSE** | 0.2327 m | 0.1254 m | 0.1010 m | 0.1266 m | **0.1004 m** | — |
+| **10-step Pure Penetrasyon** | 348 | 329 | 367 | 337 (max 0.52m) | **16 (-95%)** | — |
+| **10-step Hybrid Pos RMSE** | 0.2094 m | 0.1096 m | **0.0796 m** | 0.1124 m | 0.0997 m | **0.0823 m (Medyan 3.69 cm)** |
+| **10-step Hybrid Vel RMSE** | 1.3728 m/s | 0.7925 m/s | 1.1388 m/s | 0.7242 m/s | **0.3255 m/s** | 0.7899 m/s |
+| **10-step Hybrid Penetrasyon** | 0 | 0 | **0** | **0** | **0** | **0** |
+| **30-step Pure Pos RMSE** | 0.7160 m | 0.2870 m | **0.2318 m** | 0.2740 m | **0.2464 m** | **0.2269 m (Hybrid, 0 pen)** |
 
 ---
 

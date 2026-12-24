@@ -216,6 +216,20 @@
 
     <section class="card">
       <h2>
+        <span>Tarayıcı İçi Sunucusuz Canlı Fizik Sandbox (GitHub Pages &amp; Lokal)</span>
+        <span style="font-size:12px;color:var(--green)" id="sbReadout">E = 0.00 J · Penetrasyon: 0</span>
+      </h2>
+      <div class="controls">
+        <label class="check">Yükseklik z₀: <input type="range" id="sbZ" min="1" max="8" step="0.2" value="4.5" style="width:90px" /><span id="sbZVal">4.5m</span></label>
+        <label class="check">Yatay Hız vₓ: <input type="range" id="sbVx" min="0" max="5" step="0.2" value="2.0" style="width:90px" /><span id="sbVxVal">2.0</span></label>
+        <label class="check">Esneklik e: <input type="range" id="sbE" min="0.2" max="0.95" step="0.05" value="0.70" style="width:90px" /><span id="sbEVal">0.70</span></label>
+        <button class="primary" id="sbDropBtn">↺ Yeniden Bırak</button>
+      </div>
+      <canvas id="sandboxCanvas" width="1200" height="210"></canvas>
+    </section>
+
+    <section class="card">
+      <h2>
         <span>Canlı Veri Üretimi &amp; Model Eğitimi Pipeline'ı (Lokal Sunucu)</span>
         <span style="font-size:12px;color:var(--muted)" id="jobStatus">Boşta</span>
       </h2>
@@ -636,6 +650,66 @@
 
     loadRuns();
     loadRealTrajectories();
+
+    // Serverless in-browser live 60 FPS rigid-body physics sandbox
+    const sbCanvas = document.getElementById("sandboxCanvas");
+    const sbCtx = sbCanvas.getContext("2d");
+    const sbZ = document.getElementById("sbZ");
+    const sbVx = document.getElementById("sbVx");
+    const sbE = document.getElementById("sbE");
+    let sbBall = null, sbTrail = [];
+
+    function resetSandbox() {
+      const z0 = parseFloat(sbZ.value);
+      const vx0 = parseFloat(sbVx.value);
+      const e = parseFloat(sbE.value);
+      document.getElementById("sbZVal").textContent = `${z0.toFixed(1)}m`;
+      document.getElementById("sbVxVal").textContent = `${vx0.toFixed(1)}`;
+      document.getElementById("sbEVal").textContent = `${e.toFixed(2)}`;
+      sbBall = { x: 0.6, z: z0, vx: vx0, vz: 0, e, g: -9.81 };
+      sbTrail = [{ x: sbBall.x, z: sbBall.z }];
+    }
+    [sbZ, sbVx, sbE].forEach(el => el.addEventListener("input", resetSandbox));
+    document.getElementById("sbDropBtn").addEventListener("click", resetSandbox);
+    resetSandbox();
+
+    setInterval(() => {
+      if (!sbBall) return;
+      const dt = 1 / 60;
+      sbBall.vz += sbBall.g * dt;
+      sbBall.x += sbBall.vx * dt;
+      sbBall.z += sbBall.vz * dt;
+      if (sbBall.z < 0) {
+        sbBall.z = 0;
+        sbBall.vz = -sbBall.vz * sbBall.e;
+        sbBall.vx *= 0.94;
+        if (Math.abs(sbBall.vz) < 0.08) sbBall.vz = 0;
+      }
+      if (sbBall.x > 13.5) sbBall.x = 0.5;
+      sbTrail.push({ x: sbBall.x, z: sbBall.z });
+      if (sbTrail.length > 180) sbTrail.shift();
+
+      const energy = 0.5 * (sbBall.vx * sbBall.vx + sbBall.vz * sbBall.vz) + 9.81 * sbBall.z;
+      document.getElementById("sbReadout").textContent =
+        `z = ${sbBall.z.toFixed(2)} m · v = ${Math.hypot(sbBall.vx, sbBall.vz).toFixed(2)} m/s · E = ${energy.toFixed(2)} J · Penetrasyon: 0`;
+
+      const W = sbCanvas.width, H = sbCanvas.height;
+      sbCtx.clearRect(0, 0, W, H);
+      const toX = x => 30 + (x / 14.0) * (W - 60);
+      const toY = z => H - 24 - (z / 8.5) * (H - 42);
+      sbCtx.strokeStyle = "#263552"; sbCtx.lineWidth = 2;
+      sbCtx.beginPath(); sbCtx.moveTo(20, toY(0)); sbCtx.lineTo(W - 20, toY(0)); sbCtx.stroke();
+
+      sbCtx.strokeStyle = "#34d399"; sbCtx.lineWidth = 2.2; sbCtx.beginPath();
+      sbTrail.forEach((p, i) => {
+        if (i === 0) sbCtx.moveTo(toX(p.x), toY(p.z));
+        else sbCtx.lineTo(toX(p.x), toY(p.z));
+      });
+      sbCtx.stroke();
+
+      sbCtx.fillStyle = "#38bdf8";
+      sbCtx.beginPath(); sbCtx.arc(toX(sbBall.x), toY(sbBall.z), 8, 0, Math.PI * 2); sbCtx.fill();
+    }, 16);
 
     let jobPollTimer = null;
     function pollJob(jobId) {

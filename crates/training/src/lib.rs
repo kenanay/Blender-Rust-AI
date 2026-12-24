@@ -17,6 +17,7 @@ mod train_multistep;
 mod train_resnet;
 mod trainer;
 mod trainer_resnet;
+mod trainer_temporal;
 
 pub use config::TrainingConfig;
 pub use data_loader::{create_batches, load_tensors_from_parquet};
@@ -51,6 +52,7 @@ pub use train_multistep::{
 pub use train_resnet::train_resnet_full;
 pub use trainer::PhysicsTrainer;
 pub use trainer_resnet::PhysicsResNetTrainer;
+pub use trainer_temporal::{train_multistep_temporal, PhysicsTemporalTrainer};
 
 // Re-export burn types for convenience
 pub use burn::tensor::{Device, Tensor};
