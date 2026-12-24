@@ -238,15 +238,29 @@
       "stage8-k10-seed2026"
     ]);
     let allRuns = [];
+    let staticMode = false;
+    let stage8EnsembleData = null;
     const selectedModels = new Set();
 
     async function loadRuns() {
-      const res = await fetch("/api/runs");
-      const data = await res.json();
+      let data = null;
+      try {
+        const res = await fetch("/api/runs");
+        if (!res.ok) throw new Error("API unavailable");
+        data = await res.json();
+      } catch (_) {
+        staticMode = true;
+        const res = await fetch("./runs.json");
+        data = await res.json();
+        stage8EnsembleData = data.stage8_ensemble || null;
+        const pill = document.getElementById("statusPill");
+        pill.textContent = "GitHub Pages · Static Demo";
+        document.getElementById("runBtn").textContent = "▶ Sonuçları Göster";
+      }
       allRuns = data.runs || [];
 
       for (const r of allRuns) {
-        if (DEFAULT_ENSEMBLE.has(r.id) && r.has_test_data) {
+        if (DEFAULT_ENSEMBLE.has(r.id) && (r.has_test_data || staticMode)) {
           selectedModels.add(r.model_path);
         }
       }
@@ -259,7 +273,7 @@
     function renderModelList() {
       const el = document.getElementById("modelList");
       el.innerHTML = "";
-      const testable = allRuns.filter(r => r.has_test_data);
+      const testable = allRuns.filter(r => r.has_test_data || staticMode);
       for (const r of testable) {
         const checked = selectedModels.has(r.model_path);
         const item = document.createElement("label");
@@ -321,6 +335,37 @@
       }
       const steps = parseInt(document.getElementById("stepsSelect").value, 10);
       const hybrid = document.getElementById("hybridToggle").checked;
+
+      if (staticMode) {
+        const cmd = models.length === 1
+          ? `./target/release/physics-ai-cli rollout ${models[0]} ${steps}${hybrid ? " --hybrid" : ""}`
+          : `./target/release/physics-ai-cli rollout-ensemble ${steps} ${models.join(" ")}${hybrid ? " --hybrid" : ""}`;
+        let m = null;
+        if (models.length >= 2 && stage8EnsembleData?.results) {
+          const key = `${steps}_${hybrid ? "hybrid" : "pure"}`;
+          m = stage8EnsembleData.results[key] || null;
+        } else if (models.length === 1) {
+          const run = allRuns.find(r => r.model_path === models[0]);
+          const rKey = `rollout_${steps}${hybrid ? "_hybrid" : ""}`;
+          const cKey = `compliance_${steps}${hybrid ? "_hybrid" : ""}`;
+          if (run?.[rKey]) {
+            m = {
+              final_position_rmse: run[rKey].final_rmse,
+              drift_factor: run[rKey].drift,
+              penetrations: run[cKey]?.penetration_count ?? (hybrid ? 0 : null),
+              energy_drift_pct: run[cKey]?.mean_abs_energy_drift_pct ?? null,
+            };
+          }
+        }
+        document.getElementById("resPos").textContent = m?.final_position_rmse != null ? `${m.final_position_rmse.toFixed(4)} m` : "—";
+        document.getElementById("resDrift").textContent = m?.drift_factor != null ? `${m.drift_factor.toFixed(2)}x` : "—";
+        document.getElementById("resPen").textContent = m?.penetrations != null ? `${m.penetrations}` : "—";
+        document.getElementById("resEnergy").textContent = m?.energy_drift_pct != null ? `${m.energy_drift_pct.toFixed(2)}%` : "—";
+        out.textContent = m
+          ? `[GitHub Pages Statik Önizleme — Gerçek Ölçüm Sonucu]\n\nLokal CLI komutu:\n$ ${cmd}`
+          : `[GitHub Pages Statik Mod]\nBu kombinasyon için önceden kaydedilmiş özet yok. Lokal çalıştırmak için:\n$ ${cmd}`;
+        return;
+      }
 
       btn.disabled = true;
       btn.textContent = "⏳ Çalıştırılıyor...";
