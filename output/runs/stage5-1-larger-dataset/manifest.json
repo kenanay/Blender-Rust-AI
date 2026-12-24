@@ -2,7 +2,7 @@
   "manifest_version": 1,
   "experiment_id": "stage5-1-larger-dataset",
   "created_unix_s": 1794152259,
-  "updated_unix_s": 1794152298,
+  "updated_unix_s": 1798144944,
   "status": "rollout_evaluated",
   "application_version": "0.1.0",
   "git_commit": "20584c1f1b49fc50919490add62179485f2d04d3",
@@ -176,6 +176,26 @@
       "path": "rollout_10_steps.csv",
       "sha256": "045706027c1c1d32e70ef5edb6ad63f73afeb654ed1ee8a1ddcbea7fe4652abb",
       "bytes": 457
+    },
+    "rollout_hybrid_60_physics_compliance": {
+      "path": "rollout_hybrid_60_physics_compliance.csv",
+      "sha256": "cfb3d69c526f008f87d741f76810d5f862919b2a53776c74ff7f3fcf688a1529",
+      "bytes": 252
+    },
+    "rollout_hybrid_60_step_metrics": {
+      "path": "rollout_hybrid_60_steps.csv",
+      "sha256": "6c9d76dbcc00a8b87ff2437e5a91b6aab5e1e4ae02264bf8a2955e775f5af7bf",
+      "bytes": 2411
+    },
+    "rollout_hybrid_60_summary": {
+      "path": "rollout_hybrid_60_summary.csv",
+      "sha256": "1df857a6a87e1efed9e3c6c52a3fd8e4c9289c84aa8d4ca86c290d5b8728745b",
+      "bytes": 440
+    },
+    "rollout_hybrid_60_window_metrics": {
+      "path": "rollout_hybrid_60_windows.csv",
+      "sha256": "672315d6c37ee105edc747a2869622ce3b1d78e98e0253909337a288342d15d0",
+      "bytes": 36414
     },
     "test_data": {
       "path": "test.parquet",
