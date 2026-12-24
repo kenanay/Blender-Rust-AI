@@ -22,6 +22,12 @@ pub struct MultiStepConfig {
 
     /// Weight growth factor (for exponential weights)
     pub weight_factor: f32,
+
+    /// Physics-informed ground penetration penalty weight (0.0 disables)
+    pub physics_penetration_weight: f32,
+
+    /// Physics-informed energy-gain penalty weight (0.0 disables)
+    pub physics_energy_weight: f32,
 }
 
 impl MultiStepConfig {
@@ -38,6 +44,8 @@ impl MultiStepConfig {
             rollout_steps: 5,
             use_weighted_loss: true,
             weight_factor: 1.5,  // Exponential weighting
+            physics_penetration_weight: 0.0,
+            physics_energy_weight: 0.0,
         }
     }
 
@@ -54,6 +62,8 @@ impl MultiStepConfig {
             rollout_steps: 3,
             use_weighted_loss: true,
             weight_factor: 1.5,
+            physics_penetration_weight: 0.0,
+            physics_energy_weight: 0.0,
         }
     }
 
@@ -70,6 +80,8 @@ impl MultiStepConfig {
             rollout_steps: 7,
             use_weighted_loss: true,
             weight_factor: 1.5,
+            physics_penetration_weight: 0.0,
+            physics_energy_weight: 0.0,
         }
     }
 
@@ -86,7 +98,17 @@ impl MultiStepConfig {
             rollout_steps: 10,
             use_weighted_loss: true,
             weight_factor: 1.5,  // Emphasize later steps
+            physics_penetration_weight: 0.0,
+            physics_energy_weight: 0.0,
         }
+    }
+
+    /// Stage 9: Physics-Informed Direct K=10 multi-step training (PINN)
+    pub fn stage9_pinn_k10() -> Self {
+        let mut cfg = Self::stage7_direct_k10();
+        cfg.physics_penetration_weight = 2.0;
+        cfg.physics_energy_weight = 0.02;
+        cfg
     }
 
     /// Stage 5.4: 5-step rollout training (legacy)
@@ -96,6 +118,8 @@ impl MultiStepConfig {
             rollout_steps: 5,
             use_weighted_loss: true,
             weight_factor: 1.5,
+            physics_penetration_weight: 0.0,
+            physics_energy_weight: 0.0,
         }
     }
 
@@ -106,6 +130,8 @@ impl MultiStepConfig {
             rollout_steps: 10,
             use_weighted_loss: true,
             weight_factor: 1.5,
+            physics_penetration_weight: 0.0,
+            physics_energy_weight: 0.0,
         }
     }
 
@@ -116,6 +142,8 @@ impl MultiStepConfig {
             rollout_steps: 3,
             use_weighted_loss: false,
             weight_factor: 1.0,
+            physics_penetration_weight: 0.0,
+            physics_energy_weight: 0.0,
         }
     }
 
@@ -130,6 +158,8 @@ impl MultiStepConfig {
             rollout_steps: 3,
             use_weighted_loss: true,
             weight_factor: 1.5,
+            physics_penetration_weight: 0.0,
+            physics_energy_weight: 0.0,
         }
     }
 }
@@ -216,6 +246,23 @@ pub fn train_multistep_resnet(
     println!("  Train batches per epoch: {}", num_train_batches);
 
     // Training loop
+    let physics_loss = if config.physics_penetration_weight > 0.0 || config.physics_energy_weight > 0.0 {
+        println!(
+            "  Physics-Informed Loss: pen_weight={}, energy_weight={}",
+            config.physics_penetration_weight, config.physics_energy_weight
+        );
+        Some(crate::PhysicsLossConfig {
+            penetration_weight: config.physics_penetration_weight,
+            energy_weight: config.physics_energy_weight,
+            ground_z: 0.0,
+            gravity_mag: 9.81,
+            position_mean: scales.position_mean,
+            velocity_mean: scales.velocity_mean,
+        })
+    } else {
+        None
+    };
+
     println!("\nStarting mini-batch multi-step training...");
     let mut history = Vec::new();
     let mut best_val_loss = f32::INFINITY;
@@ -232,13 +279,14 @@ pub fn train_multistep_resnet(
             let batch_initial = train_initial.clone().slice([start_idx..end_idx, 0..13]);
             let batch_sequences = train_sequences.clone().slice([start_idx..end_idx, 0..config.rollout_steps, 0..13]);
             
-            let batch_loss = trainer.train_multistep_batch(
+            let batch_loss = trainer.train_multistep_batch_with_physics(
                 batch_initial,
                 batch_sequences,
                 config.rollout_steps,
                 scales.position,
                 scales.velocity,
                 step_weights.clone(),
+                physics_loss,
             );
             
             total_train_loss += batch_loss * (end_idx - start_idx) as f32;
@@ -247,13 +295,14 @@ pub fn train_multistep_resnet(
         let train_loss = total_train_loss / n_train as f32;
 
         // Validation phase - use full validation set (it's small enough)
-        let val_loss = trainer.val_multistep_batch(
+        let val_loss = trainer.val_multistep_batch_with_physics(
             val_initial.clone(),
             val_sequences.clone(),
             config.rollout_steps,
             scales.position,
             scales.velocity,
             step_weights.clone(),
+            physics_loss,
         );
 
         // Log progress

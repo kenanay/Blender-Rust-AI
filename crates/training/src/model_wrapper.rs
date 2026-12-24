@@ -7,7 +7,7 @@ use burn::{
     tensor::{Device, Tensor},
 };
 use burn_store::{BurnpackStore, ModuleSnapshot};
-use model::{PhysicsMLP, PhysicsResNet};
+use model::{PhysicsMLP, PhysicsResNet, PhysicsTemporalNet};
 use std::path::Path;
 
 /// Model architecture enum
@@ -15,6 +15,7 @@ use std::path::Path;
 pub enum ModelArchitecture {
     MLP,
     ResNet,
+    Temporal,
     Ensemble,
 }
 
@@ -24,6 +25,7 @@ impl ModelArchitecture {
         match s.to_lowercase().as_str() {
             "mlp" => Ok(Self::MLP),
             "resnet" => Ok(Self::ResNet),
+            "temporal" | "gru" => Ok(Self::Temporal),
             "ensemble" => Ok(Self::Ensemble),
             // Backward compatibility with old format
             "physicsmlp:13-64-64-6" => Ok(Self::MLP),
@@ -36,6 +38,7 @@ impl ModelArchitecture {
         match self {
             Self::MLP => "mlp",
             Self::ResNet => "resnet",
+            Self::Temporal => "temporal",
             Self::Ensemble => "ensemble",
         }
     }
@@ -45,6 +48,7 @@ impl ModelArchitecture {
 pub enum PhysicsModel {
     MLP(PhysicsMLP),
     ResNet(PhysicsResNet),
+    Temporal(PhysicsTemporalNet),
     Ensemble(Vec<PhysicsModel>),
 }
 
@@ -54,6 +58,7 @@ impl PhysicsModel {
         match architecture {
             ModelArchitecture::MLP => Self::MLP(PhysicsMLP::new(device)),
             ModelArchitecture::ResNet => Self::ResNet(PhysicsResNet::new(device)),
+            ModelArchitecture::Temporal => Self::Temporal(PhysicsTemporalNet::new(device)),
             ModelArchitecture::Ensemble => Self::Ensemble(Vec::new()),
         }
     }
@@ -71,6 +76,7 @@ impl PhysicsModel {
         match self {
             Self::MLP(_) => ModelArchitecture::MLP,
             Self::ResNet(_) => ModelArchitecture::ResNet,
+            Self::Temporal(_) => ModelArchitecture::Temporal,
             Self::Ensemble(_) => ModelArchitecture::Ensemble,
         }
     }
@@ -83,6 +89,10 @@ impl PhysicsModel {
                 model_valid.forward(x)
             }
             Self::ResNet(model) => {
+                let model_valid = model.valid();
+                model_valid.forward(x)
+            }
+            Self::Temporal(model) => {
                 let model_valid = model.valid();
                 model_valid.forward(x)
             }
@@ -124,6 +134,11 @@ impl PhysicsModel {
                 model
                     .load_from(&mut store)
                     .context("Failed to load ResNet model")?;
+            }
+            Self::Temporal(model) => {
+                model
+                    .load_from(&mut store)
+                    .context("Failed to load Temporal GRU model")?;
             }
             Self::Ensemble(_) => {
                 anyhow::bail!(

@@ -209,6 +209,27 @@ impl PhysicsResNetTrainer {
         velocity_scale: impl Into<crate::AxisScales>,
         step_weights: Option<Vec<f32>>,
     ) -> f32 {
+        self.train_multistep_batch_with_physics(
+            initial_state,
+            target_sequence,
+            num_steps,
+            position_scale,
+            velocity_scale,
+            step_weights,
+            None,
+        )
+    }
+
+    pub fn train_multistep_batch_with_physics(
+        &mut self,
+        initial_state: Tensor<2>,
+        target_sequence: Tensor<3>,
+        num_steps: usize,
+        position_scale: impl Into<crate::AxisScales>,
+        velocity_scale: impl Into<crate::AxisScales>,
+        step_weights: Option<Vec<f32>>,
+        physics: Option<crate::PhysicsLossConfig>,
+    ) -> f32 {
         use burn::optim::GradientsParams;
 
         let optimizer = self
@@ -227,7 +248,19 @@ impl PhysicsResNetTrainer {
         let forward_fn = |state: Tensor<2>| model.forward(state);
 
         // Compute multi-step loss with autodiff
-        let loss = if let Some(weights) = step_weights {
+        let loss = if let Some(phys) = physics {
+            let weights = step_weights.unwrap_or_else(|| vec![1.0; num_steps]);
+            crate::physics_informed_multistep_loss(
+                forward_fn,
+                initial_state,
+                target_sequence,
+                num_steps,
+                position_scale,
+                velocity_scale,
+                weights,
+                phys,
+            )
+        } else if let Some(weights) = step_weights {
             crate::weighted_multistep_loss(
                 forward_fn,
                 initial_state,
@@ -282,11 +315,44 @@ impl PhysicsResNetTrainer {
         velocity_scale: impl Into<crate::AxisScales>,
         step_weights: Option<Vec<f32>>,
     ) -> f32 {
+        self.val_multistep_batch_with_physics(
+            initial_state,
+            target_sequence,
+            num_steps,
+            position_scale,
+            velocity_scale,
+            step_weights,
+            None,
+        )
+    }
+
+    pub fn val_multistep_batch_with_physics(
+        &self,
+        initial_state: Tensor<2>,
+        target_sequence: Tensor<3>,
+        num_steps: usize,
+        position_scale: impl Into<crate::AxisScales>,
+        velocity_scale: impl Into<crate::AxisScales>,
+        step_weights: Option<Vec<f32>>,
+        physics: Option<crate::PhysicsLossConfig>,
+    ) -> f32 {
         let model_valid = self.model.valid();
         let forward_fn = |state: Tensor<2>| model_valid.forward(state);
 
         // Compute multi-step loss without autodiff
-        let loss = if let Some(weights) = step_weights {
+        let loss = if let Some(phys) = physics {
+            let weights = step_weights.unwrap_or_else(|| vec![1.0; num_steps]);
+            crate::physics_informed_multistep_loss(
+                forward_fn,
+                initial_state,
+                target_sequence,
+                num_steps,
+                position_scale,
+                velocity_scale,
+                weights,
+                phys,
+            )
+        } else if let Some(weights) = step_weights {
             crate::weighted_multistep_loss(
                 forward_fn,
                 initial_state,

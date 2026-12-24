@@ -215,6 +215,23 @@
     </section>
 
     <section class="card">
+      <h2>
+        <span>Canlı Veri Üretimi &amp; Model Eğitimi Pipeline'ı (Lokal Sunucu)</span>
+        <span style="font-size:12px;color:var(--muted)" id="jobStatus">Boşta</span>
+      </h2>
+      <div class="controls">
+        <button id="genDataBtn">🧊 Yeni Blender Çarpışma Verisi Üret</button>
+        <select id="trainModeSelect">
+          <option value="pinn" selected>Stage 9 PINN K=10 (Fizik Kayıplı)</option>
+          <option value="k10">Stage 7.4 Direct K=10 (AxisScales)</option>
+        </select>
+        <input type="number" id="trainSeedInput" value="777" style="width:90px;background:var(--panel-2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:13px" />
+        <button class="primary" id="startTrainBtn">🚀 Yeni Model Eğit</button>
+      </div>
+      <pre class="terminal" id="jobLog">Lokal sunucu (http://127.0.0.1:8765) üzerinde tek tıkla Blender simülasyonu üretebilir veya yeni K=10 / PINN modeli eğitebilirsiniz.</pre>
+    </section>
+
+    <section class="card">
       <h2><span>Eğitilmiş Deneyler (output/runs/*)</span></h2>
       <div style="overflow:auto">
         <table>
@@ -619,6 +636,56 @@
 
     loadRuns();
     loadRealTrajectories();
+
+    let jobPollTimer = null;
+    function pollJob(jobId) {
+      if (jobPollTimer) clearInterval(jobPollTimer);
+      jobPollTimer = setInterval(async () => {
+        try {
+          const res = await fetch(`/api/jobs/${jobId}`);
+          const job = await res.json();
+          document.getElementById("jobStatus").textContent = `${job.kind} · ${job.status} (${job.elapsed_s}s)`;
+          const logEl = document.getElementById("jobLog");
+          logEl.textContent = `$ ${job.command}\n\n${job.output || "Başlatılıyor..."}`;
+          logEl.scrollTop = logEl.scrollHeight;
+          if (job.status !== "running") {
+            clearInterval(jobPollTimer);
+            jobPollTimer = null;
+            loadRuns();
+          }
+        } catch (_) {}
+      }, 1500);
+    }
+
+    document.getElementById("genDataBtn").addEventListener("click", async () => {
+      const logEl = document.getElementById("jobLog");
+      if (staticMode) {
+        logEl.textContent = "[GitHub Pages Statik Mod]\nLokal çalıştırmak için:\n$ /Applications/Blender.app/Contents/MacOS/Blender --background --python blender/generate_collision.py";
+        return;
+      }
+      const res = await fetch("/api/jobs/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const data = await res.json();
+      if (!data.ok) { logEl.textContent = `Hata: ${data.error}`; return; }
+      pollJob(data.job.id);
+    });
+
+    document.getElementById("startTrainBtn").addEventListener("click", async () => {
+      const logEl = document.getElementById("jobLog");
+      const mode = document.getElementById("trainModeSelect").value;
+      const seed = parseInt(document.getElementById("trainSeedInput").value, 10) || 777;
+      if (staticMode) {
+        logEl.textContent = `[GitHub Pages Statik Mod]\nLokal eğitim için:\n$ ./target/release/physics-ai-cli ${mode === "pinn" ? "train-pinn" : "train-k10"} output/runs/<run_dir>`;
+        return;
+      }
+      const res = await fetch("/api/jobs/train", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode, seed }),
+      });
+      const data = await res.json();
+      if (!data.ok) { logEl.textContent = `Hata: ${data.error}`; return; }
+      pollJob(data.job.id);
+    });
   </script>
 </body>
 </html>

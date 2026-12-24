@@ -24,7 +24,7 @@
 use burn::{
     module::Module,
     nn::{Linear, LinearConfig, Relu},
-    tensor::{Device, Tensor},
+    tensor::{activation, Device, Tensor},
 };
 
 /// Physics prediction MLP: 13 → 64 → 64 → 6
@@ -220,6 +220,90 @@ impl PhysicsResNet {
     }
 }
 
+/// Gated Recurrent Unit (GRU) cell for temporal physics state evolution.
+#[derive(Module, Debug)]
+pub struct PhysicsGRUCell {
+    w_z: Linear,
+    u_z: Linear,
+    w_r: Linear,
+    u_r: Linear,
+    w_h: Linear,
+    u_h: Linear,
+}
+
+impl PhysicsGRUCell {
+    pub fn new(input_size: usize, hidden_size: usize, device: &Device) -> Self {
+        Self {
+            w_z: LinearConfig::new(input_size, hidden_size).init(device),
+            u_z: LinearConfig::new(hidden_size, hidden_size).init(device),
+            w_r: LinearConfig::new(input_size, hidden_size).init(device),
+            u_r: LinearConfig::new(hidden_size, hidden_size).init(device),
+            w_h: LinearConfig::new(input_size, hidden_size).init(device),
+            u_h: LinearConfig::new(hidden_size, hidden_size).init(device),
+        }
+    }
+
+    /// Update hidden state `h` [batch, hidden] given input `x` [batch, input].
+    pub fn step(&self, x: Tensor<2>, h: Tensor<2>) -> Tensor<2> {
+        let z = activation::sigmoid(self.w_z.forward(x.clone()) + self.u_z.forward(h.clone()));
+        let r = activation::sigmoid(self.w_r.forward(x.clone()) + self.u_r.forward(h.clone()));
+        let h_tilde = activation::tanh(self.w_h.forward(x) + self.u_h.forward(r * h.clone()));
+        (Tensor::ones_like(&z) - z.clone()) * h + z * h_tilde
+    }
+}
+
+/// Stage 9 Temporal Physics Network (GRU + Residual Decoder).
+///
+/// Processes either a temporal sequence `[batch, seq_len, 13]` via `forward_sequence`
+/// or a single state `[batch, 13]` via `forward`, predicting `[batch, 6]` deltas.
+#[derive(Module, Debug)]
+pub struct PhysicsTemporalNet {
+    gru: PhysicsGRUCell,
+    res_block: ResBlock,
+    fc_mid: Linear,
+    fc_out: Linear,
+    activation: Relu,
+}
+
+impl PhysicsTemporalNet {
+    pub const HIDDEN_SIZE: usize = 128;
+
+    pub fn new(device: &Device) -> Self {
+        Self {
+            gru: PhysicsGRUCell::new(13, Self::HIDDEN_SIZE, device),
+            res_block: ResBlock::new(Self::HIDDEN_SIZE, device),
+            fc_mid: LinearConfig::new(Self::HIDDEN_SIZE, 64).init(device),
+            fc_out: LinearConfig::new(64, 6).init(device),
+            activation: Relu::new(),
+        }
+    }
+
+    /// Forward pass over a sequence of states: `[batch, seq_len, 13] -> [batch, 6]`.
+    pub fn forward_sequence(&self, seq: Tensor<3>) -> Tensor<2> {
+        let [batch_size, seq_len, feat_dim] = seq.shape().dims::<3>();
+        let device = seq.device();
+        let mut h = Tensor::<2>::zeros([batch_size, Self::HIDDEN_SIZE], &device);
+
+        for t in 0..seq_len {
+            let x_t = seq
+                .clone()
+                .slice([0..batch_size, t..t + 1, 0..feat_dim])
+                .reshape([batch_size, feat_dim]);
+            h = self.gru.step(x_t, h);
+        }
+
+        let h = self.res_block.forward(h);
+        let h = self.activation.forward(self.fc_mid.forward(h));
+        self.fc_out.forward(h)
+    }
+
+    /// Single-step forward pass: `[batch, 13] -> [batch, 6]`.
+    pub fn forward(&self, x: Tensor<2>) -> Tensor<2> {
+        let [batch_size, feat_dim] = x.shape().dims::<2>();
+        self.forward_sequence(x.reshape([batch_size, 1, feat_dim]))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,6 +413,23 @@ mod tests {
         let data = output.try_into_data().unwrap();
         for value in data.try_to_vec::<f32>().unwrap() {
             assert!(value.is_finite(), "Output contains non-finite values");
+        }
+    }
+
+    #[test]
+    fn test_temporal_net_single_and_sequence_forward() {
+        let device = Device::default();
+        let model = PhysicsTemporalNet::new(&device);
+
+        let single = Tensor::<2>::ones([3, 13], &device) * 0.25;
+        let out_single = model.forward(single);
+        assert_eq!(out_single.shape().dims::<2>(), [3, 6]);
+
+        let seq = Tensor::<3>::ones([3, 5, 13], &device) * 0.25;
+        let out_seq = model.forward_sequence(seq);
+        assert_eq!(out_seq.shape().dims::<2>(), [3, 6]);
+        for v in out_seq.try_into_data().unwrap().try_to_vec::<f32>().unwrap() {
+            assert!(v.is_finite(), "Temporal output contains non-finite values");
         }
     }
 }

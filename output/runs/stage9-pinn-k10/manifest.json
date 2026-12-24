@@ -1,0 +1,251 @@
+{
+  "manifest_version": 1,
+  "experiment_id": "stage9-pinn-k10",
+  "created_unix_s": 1794312000,
+  "updated_unix_s": 1798146469,
+  "status": "rollout_evaluated",
+  "application_version": "0.1.0",
+  "git_commit": "8980ea0d8437a3e27dfb216a0d3eb0ea8d7731bd",
+  "git_worktree_dirty": true,
+  "model_architecture": "resnet",
+  "input_jsonl": {
+    "path": "/Volumes/KENANAY/physics-ai-data/raw/collision-v1/collision_stage6_collision.jsonl",
+    "sha256": "df02628b7dda7fe73970817ac67c23600258a308260b7939f84223dde138138d",
+    "bytes": 4649125
+  },
+  "split_seed": 42,
+  "model_seed": 42,
+  "split_ratio": [
+    0.7,
+    0.2,
+    0.1
+  ],
+  "feature_order": [
+    "pos_x",
+    "pos_y",
+    "pos_z",
+    "vel_x",
+    "vel_y",
+    "vel_z",
+    "grav_x",
+    "grav_y",
+    "grav_z",
+    "mass_kg",
+    "friction",
+    "restitution",
+    "dt_s"
+  ],
+  "target_order": [
+    "delta_pos_x",
+    "delta_pos_y",
+    "delta_pos_z",
+    "delta_vel_x",
+    "delta_vel_y",
+    "delta_vel_z"
+  ],
+  "train_simulation_ids": [
+    "sim-0098",
+    "sim-0044",
+    "sim-0062",
+    "sim-0002",
+    "sim-0001",
+    "sim-0020",
+    "sim-0025",
+    "sim-0092",
+    "sim-0060",
+    "sim-0034",
+    "sim-0061",
+    "sim-0090",
+    "sim-0043",
+    "sim-0003",
+    "sim-0079",
+    "sim-0088",
+    "sim-0023",
+    "sim-0083",
+    "sim-0048",
+    "sim-0004",
+    "sim-0005",
+    "sim-0071",
+    "sim-0026",
+    "sim-0011",
+    "sim-0046",
+    "sim-0073",
+    "sim-0063",
+    "sim-0042",
+    "sim-0091",
+    "sim-0080",
+    "sim-0072",
+    "sim-0097",
+    "sim-0058",
+    "sim-0050",
+    "sim-0081",
+    "sim-0068",
+    "sim-0035",
+    "sim-0007",
+    "sim-0029",
+    "sim-0076",
+    "sim-0009",
+    "sim-0067",
+    "sim-0039",
+    "sim-0087",
+    "sim-0016",
+    "sim-0094",
+    "sim-0078",
+    "sim-0053",
+    "sim-0040",
+    "sim-0032",
+    "sim-0095",
+    "sim-0093",
+    "sim-0014",
+    "sim-0096",
+    "sim-0086",
+    "sim-0006",
+    "sim-0057",
+    "sim-0077",
+    "sim-0055",
+    "sim-0008",
+    "sim-0074",
+    "sim-0018",
+    "sim-0084",
+    "sim-0051",
+    "sim-0085",
+    "sim-0069",
+    "sim-0013",
+    "sim-0027",
+    "sim-0017",
+    "sim-0066"
+  ],
+  "validation_simulation_ids": [
+    "sim-0036",
+    "sim-0052",
+    "sim-0038",
+    "sim-0075",
+    "sim-0019",
+    "sim-0015",
+    "sim-0010",
+    "sim-0030",
+    "sim-0049",
+    "sim-0028",
+    "sim-0045",
+    "sim-0000",
+    "sim-0054",
+    "sim-0031",
+    "sim-0064",
+    "sim-0089",
+    "sim-0041",
+    "sim-0059",
+    "sim-0082",
+    "sim-0065"
+  ],
+  "test_simulation_ids": [
+    "sim-0056",
+    "sim-0033",
+    "sim-0022",
+    "sim-0021",
+    "sim-0024",
+    "sim-0037",
+    "sim-0047",
+    "sim-0012",
+    "sim-0070",
+    "sim-0099"
+  ],
+  "training_config": {
+    "learning_rate": 0.0003,
+    "batch_size": 32,
+    "max_epochs": 60,
+    "patience": 15,
+    "weight_decay": 0.0001
+  },
+  "artifacts": {
+    "model": {
+      "path": "best_model.bin",
+      "sha256": "54a6e20f171109359128e5260f31290082e9448de459ee2cc36790a281a5a3bd",
+      "bytes": 307224
+    },
+    "normalization_stats": {
+      "path": "normalization_stats.json",
+      "sha256": "de8f62c1977775c657b40cf12ab77b08ba05e4617470841c0d54d84b00bb42b6",
+      "bytes": 745
+    },
+    "rollout_10_physics_compliance": {
+      "path": "rollout_10_physics_compliance.csv",
+      "sha256": "b78f06d5178c5c0c1bcf94960a6d65bf42b6d284d5a66f9adcbe27741a4d2d22",
+      "bytes": 252
+    },
+    "rollout_10_step_metrics": {
+      "path": "rollout_10_steps.csv",
+      "sha256": "94c862d9370a31a4d2e2b25439f8c9bb860106479195ba4677f369788fa4112e",
+      "bytes": 447
+    },
+    "rollout_10_summary": {
+      "path": "rollout_10_summary.csv",
+      "sha256": "a042a2b39b21bfecfe763ae7dbe57e305ef9d1a6c682611778eb69f0d6669cb3",
+      "bytes": 459
+    },
+    "rollout_10_window_metrics": {
+      "path": "rollout_10_windows.csv",
+      "sha256": "7f00bd31ac6ea78dea2269fbc47335efac6557e5b37e1b55bf16661fb889b403",
+      "bytes": 71089
+    },
+    "rollout_30_physics_compliance": {
+      "path": "rollout_30_physics_compliance.csv",
+      "sha256": "810f0bf93572e501b17ae99df3c34b00cdd4426dc4cf0218e07fc997a53a73ea",
+      "bytes": 252
+    },
+    "rollout_30_step_metrics": {
+      "path": "rollout_30_steps.csv",
+      "sha256": "02f1088381ed29f71839b7bc3e75a36c6d5309930fd1dad5fc2f8bed21bf72ab",
+      "bytes": 1275
+    },
+    "rollout_30_summary": {
+      "path": "rollout_30_summary.csv",
+      "sha256": "a8d2857c278c0728bc7803b4ea31df86742f4e27e4290cf4e3fe83e107aa34b6",
+      "bytes": 453
+    },
+    "rollout_30_window_metrics": {
+      "path": "rollout_30_windows.csv",
+      "sha256": "56e1ee82348c29c8f77063b04f618f12b87f044461471adb42314d43c604ccb5",
+      "bytes": 57273
+    },
+    "rollout_hybrid_10_physics_compliance": {
+      "path": "rollout_hybrid_10_physics_compliance.csv",
+      "sha256": "0bb033aecd2fb7864ccec28d1aca1ffe3c04a0b926e7b0f2284c7633d89f5635",
+      "bytes": 254
+    },
+    "rollout_hybrid_10_step_metrics": {
+      "path": "rollout_hybrid_10_steps.csv",
+      "sha256": "ea0550317ad12c2c07320c92fa6ae0251eaef7ca01479fe93225a168241790f8",
+      "bytes": 442
+    },
+    "rollout_hybrid_10_summary": {
+      "path": "rollout_hybrid_10_summary.csv",
+      "sha256": "4de4ec33c61d154a2c1f3dab511851555ddf3b508c4418b47e4b809987ebf5dc",
+      "bytes": 458
+    },
+    "rollout_hybrid_10_window_metrics": {
+      "path": "rollout_hybrid_10_windows.csv",
+      "sha256": "b4dc01e0df4365290acafd5a8550d612ba6826abaea24f5bc8f2b76d5f2caece",
+      "bytes": 71140
+    },
+    "test_data": {
+      "path": "test.parquet",
+      "sha256": "0be483ab5e6bb2beb38320ab09bde3f0622a54c62f4132765d87482f01942670",
+      "bytes": 28253
+    },
+    "train_data": {
+      "path": "train.parquet",
+      "sha256": "2901d2aae16ca09cdefbccd65417cdee0ba2010471b4c8fd39ae53abf5e7a4ab",
+      "bytes": 127130
+    },
+    "training_history": {
+      "path": "training_history.csv",
+      "sha256": "42ca1dfa6cca93ee7b837938ff64d3c7a6c2fab797298c20cebac7a97a058935",
+      "bytes": 2200
+    },
+    "validation_data": {
+      "path": "validation.parquet",
+      "sha256": "2f1f5ce59f614abdd32e03d7b99df823b1b64807cd63dfb762e15e7dc0279961",
+      "bytes": 46486
+    }
+  }
+}

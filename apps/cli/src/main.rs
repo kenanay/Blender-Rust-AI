@@ -52,6 +52,7 @@ fn main() -> Result<()> {
             train_curriculum_command(args.get(2).map(Path::new), fast)
         }
         "train-k10" => train_k10_command(args.get(2).map(Path::new)),
+        "train-pinn" => train_pinn_command(args.get(2).map(Path::new)),
         "evaluate" => {
             if args.len() < 3 {
                 eprintln!("Hata: Model yolu gerekli");
@@ -165,6 +166,7 @@ fn print_usage() {
     println!("  train-multistep [run_dir] Multi-step training for drift reduction (5-step)");
     println!("  train-curriculum [run_dir] [--fast]  Curriculum learning (K=3→5→7)");
     println!("  train-k10 [run_dir]       Direct K=10 multi-step training (Stage 7.3)");
+    println!("  train-pinn [run_dir]      Physics-Informed K=10 training (Stage 9 PINN)");
     println!("  evaluate <model_path>     Eğitilmiş modeli test setinde değerlendirir");
     println!("  rollout <model> <steps> [options]  Sliding-window rollout evaluation");
     println!("  rollout-suite <model> [options]    Run 10/30/60-step evaluations");
@@ -848,13 +850,30 @@ fn train_curriculum_command(explicit_run_dir: Option<&Path>, fast_mode: bool) ->
 }
 
 fn train_k10_command(explicit_run_dir: Option<&Path>) -> Result<()> {
+    train_k10_with_config(explicit_run_dir, training::MultiStepConfig::stage7_direct_k10(), false)
+}
+
+fn train_pinn_command(explicit_run_dir: Option<&Path>) -> Result<()> {
+    train_k10_with_config(explicit_run_dir, training::MultiStepConfig::stage9_pinn_k10(), true)
+}
+
+fn train_k10_with_config(
+    explicit_run_dir: Option<&Path>,
+    config: training::MultiStepConfig,
+    is_pinn: bool,
+) -> Result<()> {
     use burn::tensor::Device;
     use experiment::{resolve_existing_run_dir, ExperimentManifest, TrainingConfigRecord};
-    use training::{save_training_history_to_csv, train_multistep_resnet, MultiStepConfig};
+    use training::{save_training_history_to_csv, train_multistep_resnet};
 
-    println!("🎯 Stage 7.3: Direct K=10 Multi-Step Training\n");
-    println!("Strategy: Direct exposure to 10-step rollouts (no curriculum)");
-    println!("Goal: <6x drift @ 10-step rollout\n");
+    if is_pinn {
+        println!("⚛️  Stage 9: Physics-Informed Direct K=10 Multi-Step Training (PINN)\n");
+        println!("Strategy: K=10 rollout + differentiable ground penetration & energy penalties\n");
+    } else {
+        println!("🎯 Stage 7.3: Direct K=10 Multi-Step Training\n");
+        println!("Strategy: Direct exposure to 10-step rollouts (no curriculum)");
+        println!("Goal: <6x drift @ 10-step rollout\n");
+    }
 
     let run_dir = resolve_existing_run_dir(explicit_run_dir)?;
     let mut manifest = ExperimentManifest::load(&run_dir)?;
@@ -880,10 +899,7 @@ fn train_k10_command(explicit_run_dir: Option<&Path>) -> Result<()> {
     device.seed(manifest.model_seed);
     let device = device.autodiff();
 
-    // K=10 direct training config
-    let config = MultiStepConfig::stage7_direct_k10();
-
-    println!("\n=== K=10 Direct Training Configuration ===");
+    println!("\n=== K=10 Training Configuration ===");
     println!("Rollout steps:    {}", config.rollout_steps);
     println!("Batch size:       {}", config.base_config.batch_size);
     println!("Learning rate:    {:.0e}", config.base_config.learning_rate);

@@ -28,7 +28,8 @@ pub use evaluation::{
 pub use metrics::{PhysicsMetrics, TrainingMetrics};
 pub use model_wrapper::{ModelArchitecture, PhysicsModel};
 pub use multistep_loss::{
-    exponential_weights, linear_weights, multistep_rollout_loss, weighted_multistep_loss, AxisScales,
+    exponential_weights, linear_weights, multistep_rollout_loss, physics_informed_multistep_loss,
+    weighted_multistep_loss, AxisScales, PhysicsLossConfig,
 };
 pub use physics_constraints::{
     apply_bounce, apply_physics_constraints, calculate_energy, hybrid_rollout,
