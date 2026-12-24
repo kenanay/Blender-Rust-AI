@@ -15,6 +15,7 @@ use std::path::Path;
 pub enum ModelArchitecture {
     MLP,
     ResNet,
+    Ensemble,
 }
 
 impl ModelArchitecture {
@@ -23,6 +24,7 @@ impl ModelArchitecture {
         match s.to_lowercase().as_str() {
             "mlp" => Ok(Self::MLP),
             "resnet" => Ok(Self::ResNet),
+            "ensemble" => Ok(Self::Ensemble),
             // Backward compatibility with old format
             "physicsmlp:13-64-64-6" => Ok(Self::MLP),
             _ => anyhow::bail!("Unknown model architecture: {}", s),
@@ -34,6 +36,7 @@ impl ModelArchitecture {
         match self {
             Self::MLP => "mlp",
             Self::ResNet => "resnet",
+            Self::Ensemble => "ensemble",
         }
     }
 }
@@ -42,6 +45,7 @@ impl ModelArchitecture {
 pub enum PhysicsModel {
     MLP(PhysicsMLP),
     ResNet(PhysicsResNet),
+    Ensemble(Vec<PhysicsModel>),
 }
 
 impl PhysicsModel {
@@ -50,7 +54,16 @@ impl PhysicsModel {
         match architecture {
             ModelArchitecture::MLP => Self::MLP(PhysicsMLP::new(device)),
             ModelArchitecture::ResNet => Self::ResNet(PhysicsResNet::new(device)),
+            ModelArchitecture::Ensemble => Self::Ensemble(Vec::new()),
         }
+    }
+
+    /// Create an ensemble from one or more loaded models.
+    pub fn ensemble(models: Vec<PhysicsModel>) -> Result<Self> {
+        if models.is_empty() {
+            anyhow::bail!("Ensemble requires at least one model");
+        }
+        Ok(Self::Ensemble(models))
     }
 
     /// Get the architecture type
@@ -58,6 +71,7 @@ impl PhysicsModel {
         match self {
             Self::MLP(_) => ModelArchitecture::MLP,
             Self::ResNet(_) => ModelArchitecture::ResNet,
+            Self::Ensemble(_) => ModelArchitecture::Ensemble,
         }
     }
 
@@ -71,6 +85,16 @@ impl PhysicsModel {
             Self::ResNet(model) => {
                 let model_valid = model.valid();
                 model_valid.forward(x)
+            }
+            Self::Ensemble(models) => {
+                assert!(
+                    !models.is_empty(),
+                    "Ensemble must contain at least one model"
+                );
+                let mut iter = models.iter();
+                let first = iter.next().unwrap().forward(x.clone());
+                let sum = iter.fold(first, |acc, m| acc + m.forward(x.clone()));
+                sum / (models.len() as f32)
             }
         }
     }
@@ -100,6 +124,11 @@ impl PhysicsModel {
                 model
                     .load_from(&mut store)
                     .context("Failed to load ResNet model")?;
+            }
+            Self::Ensemble(_) => {
+                anyhow::bail!(
+                    "Ensemble cannot be loaded from a single file; use PhysicsModel::ensemble"
+                );
             }
         }
 
@@ -176,5 +205,44 @@ mod tests {
         let dims = shape.dims::<2>();
         assert_eq!(dims[0], 4);
         assert_eq!(dims[1], 6);
+    }
+
+    #[test]
+    fn test_ensemble_rejects_empty_and_averages_predictions() {
+        let device = Device::default();
+        assert!(PhysicsModel::ensemble(Vec::new()).is_err());
+
+        let m1 = PhysicsModel::new(ModelArchitecture::MLP, &device);
+        let m2 = PhysicsModel::new(ModelArchitecture::ResNet, &device);
+        let input = Tensor::<2>::zeros([2, 13], &device);
+
+        let p1 = m1
+            .forward(input.clone())
+            .to_data()
+            .try_to_vec::<f32>()
+            .unwrap();
+        let p2 = m2
+            .forward(input.clone())
+            .to_data()
+            .try_to_vec::<f32>()
+            .unwrap();
+
+        let ensemble = PhysicsModel::ensemble(vec![m1, m2]).unwrap();
+        assert_eq!(ensemble.architecture(), ModelArchitecture::Ensemble);
+        let pe = ensemble
+            .forward(input)
+            .to_data()
+            .try_to_vec::<f32>()
+            .unwrap();
+
+        assert_eq!(pe.len(), 12);
+        for i in 0..pe.len() {
+            let expected = 0.5 * (p1[i] + p2[i]);
+            assert!(
+                (pe[i] - expected).abs() < 1e-5,
+                "index {i}: got {}, expected {expected}",
+                pe[i]
+            );
+        }
     }
 }

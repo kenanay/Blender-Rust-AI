@@ -91,6 +91,36 @@ fn main() -> Result<()> {
             let (hybrid, stride) = parse_rollout_options(&args[3..])?;
             rollout_suite_command(&args[2], hybrid, stride)
         }
+        "rollout-ensemble" => {
+            if args.len() < 5 {
+                anyhow::bail!(
+                    "Kullanım: {} rollout-ensemble <steps> <model1> <model2> [model3...] [--hybrid] [--stride N]",
+                    args[0]
+                );
+            }
+            let steps: usize = args[2].parse().with_context(|| {
+                format!("Geçersiz adım sayısı: {}", args[2])
+            })?;
+            let (model_paths, option_args): (Vec<String>, Vec<String>) = {
+                let mut models = Vec::new();
+                let mut opts = Vec::new();
+                let mut idx = 3;
+                while idx < args.len() {
+                    if args[idx].starts_with("--") {
+                        opts.extend_from_slice(&args[idx..]);
+                        break;
+                    }
+                    models.push(args[idx].clone());
+                    idx += 1;
+                }
+                (models, opts)
+            };
+            if model_paths.len() < 2 {
+                anyhow::bail!("Ensemble için en az 2 model yolu gerekli");
+            }
+            let (hybrid, stride) = parse_rollout_options(&option_args)?;
+            rollout_ensemble_command(&model_paths, steps, hybrid, stride)
+        }
         "help" | "--help" | "-h" => {
             print_usage();
             Ok(())
@@ -123,6 +153,7 @@ fn print_usage() {
     println!("  evaluate <model_path>     Eğitilmiş modeli test setinde değerlendirir");
     println!("  rollout <model> <steps> [options]  Sliding-window rollout evaluation");
     println!("  rollout-suite <model> [options]    Run 10/30/60-step evaluations");
+    println!("  rollout-ensemble <steps> <m1> <m2> [...] [options]  Ensemble rollout");
     println!("    options: --hybrid --stride N");
     println!("  help                      Bu yardım mesajını gösterir");
     println!();
@@ -1317,6 +1348,153 @@ fn rollout_suite_command(model_path: &str, hybrid: bool, stride: usize) -> Resul
     manifest.status = "rollout_suite_evaluated".to_owned();
     manifest.save(&run_dir)?;
     println!("\n✅ Suite summary saved to: {}", output_path.display());
+    Ok(())
+}
+
+fn rollout_ensemble_command(
+    model_paths: &[String],
+    num_steps: usize,
+    hybrid: bool,
+    stride: usize,
+) -> Result<()> {
+    use burn::tensor::Device;
+    use experiment::{run_dir_from_model, ExperimentManifest};
+    use training::{
+        autoregressive_rollout_generic, autoregressive_rollout_generic_hybrid,
+        evaluate_physics_compliance, load_rollout_windows_with_stride, DistributionSummary,
+        ModelArchitecture, PhysicsModel, RolloutScales,
+    };
+
+    println!("🤝 Stage 8: Multi-Model Ensemble Rollout Evaluation\n");
+    println!("Ensemble size:  {} models", model_paths.len());
+    println!("Rollout length: {} steps", num_steps);
+    println!("Window stride:  {} frame(s)", stride);
+    if hybrid {
+        println!("Mode: HYBRID (ML Ensemble + Physics Constraints) ✨\n");
+    } else {
+        println!("Mode: Pure ML Ensemble\n");
+    }
+
+    let device = Device::default();
+    let mut loaded_models = Vec::with_capacity(model_paths.len());
+    let mut reference_test_path = None;
+    let mut reference_stats_path = None;
+    let mut reference_stats_sha256: Option<String> = None;
+
+    for (idx, model_path) in model_paths.iter().enumerate() {
+        let requested_model = Path::new(model_path);
+        let run_dir = run_dir_from_model(requested_model)?;
+        let manifest = ExperimentManifest::load(&run_dir)?;
+        manifest.verify_contract()?;
+        let verified_model = manifest.verify_artifact("model", &run_dir)?;
+        ensure_requested_model(requested_model, &verified_model)?;
+        let test_path = manifest.verify_artifact("test_data", &run_dir)?;
+        let stats_path = manifest.verify_artifact("normalization_stats", &run_dir)?;
+
+        let stats_sha = manifest
+            .artifacts
+            .get("normalization_stats")
+            .map(|a| a.sha256.clone())
+            .ok_or_else(|| anyhow::anyhow!("Missing normalization_stats in manifest"))?;
+
+        if let Some(ref expected_sha) = reference_stats_sha256 {
+            if &stats_sha != expected_sha {
+                anyhow::bail!(
+                    "Model '{}' uses different normalization_stats than model 1; cannot ensemble",
+                    manifest.experiment_id
+                );
+            }
+        } else {
+            reference_stats_sha256 = Some(stats_sha);
+            reference_test_path = Some(test_path);
+            reference_stats_path = Some(stats_path);
+        }
+
+        let arch = ModelArchitecture::from_str(&manifest.model_architecture)?;
+        let model = PhysicsModel::load(arch, &verified_model, &device)
+            .with_context(|| format!("Failed to load ensemble member {}", idx + 1))?;
+        println!(
+            "  [{}] {} ({}) — {}",
+            idx + 1,
+            manifest.experiment_id,
+            manifest.model_architecture,
+            verified_model.display()
+        );
+        loaded_models.push(model);
+    }
+
+    let ensemble = PhysicsModel::ensemble(loaded_models)?;
+    let test_path = reference_test_path.unwrap();
+    let stats_path = reference_stats_path.unwrap();
+
+    println!("\nLoading sequential data for rollout...");
+    let (initial_states, ground_truth_trajs, windows) =
+        load_rollout_windows_with_stride(&test_path, &device, num_steps, stride)
+            .context("Failed to load rollout data")?;
+    println!("  Windows found: {}\n", windows.len());
+
+    let normalization_stats = dataset::NormalizationStats::load_json(&stats_path)
+        .context("Failed to load normalization statistics")?;
+    let scales = RolloutScales::from_normalization_stats(&normalization_stats)?;
+    let initial_for_compliance = initial_states.clone();
+
+    let (predicted_trajectory, metrics) = if hybrid {
+        autoregressive_rollout_generic_hybrid(
+            &ensemble,
+            initial_states,
+            ground_truth_trajs,
+            num_steps,
+            scales,
+            0.0,
+        )?
+    } else {
+        autoregressive_rollout_generic(
+            &ensemble,
+            initial_states,
+            ground_truth_trajs,
+            num_steps,
+            scales,
+        )?
+    };
+
+    let compliance =
+        evaluate_physics_compliance(initial_for_compliance, predicted_trajectory, scales, 0.0)?;
+    let summary = DistributionSummary::from_values(&metrics.final_position_rmse_per_window)?;
+
+    println!("Ensemble Rollout Metrics ({} steps):", num_steps);
+    println!("  Samples:             {}", metrics.num_samples);
+    println!("  Final Position RMSE: {:.6} m", metrics.final_position_rmse);
+    println!(
+        "  Final Velocity RMSE: {:.6} m/s",
+        metrics.final_velocity_rmse
+    );
+    println!(
+        "  Window Pos RMSE Mean / Median: {:.6} / {:.6} m",
+        summary.mean, summary.median
+    );
+    println!(
+        "  Window Pos RMSE P90 / P95 / Max: {:.6} / {:.6} / {:.6} m",
+        summary.p90, summary.p95, summary.max
+    );
+    println!(
+        "  Ground penetrations: {} / {} states (max {:.6} m)",
+        compliance.penetration_count,
+        compliance.evaluated_states,
+        compliance.max_penetration_depth_m
+    );
+    println!(
+        "  Mean |relative energy drift|: {:.3}%",
+        compliance.mean_absolute_relative_energy_drift * 100.0
+    );
+
+    let step1 = metrics.position_rmse_per_step[0];
+    let step_n = metrics.final_position_rmse;
+    let drift_ratio = step_n / step1;
+    println!("\n📊 Ensemble Error Accumulation:");
+    println!("  1-step position RMSE:  {:.6} m", step1);
+    println!("  {}-step position RMSE: {:.6} m", num_steps, step_n);
+    println!("  Drift factor:          {:.2}x", drift_ratio);
+
     Ok(())
 }
 
