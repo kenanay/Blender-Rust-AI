@@ -76,7 +76,7 @@ def start_background_job(kind: str, cmd: list[str], env_extra: dict[str, str] | 
     return job
 
 
-def prepare_cloned_run(run_name: str, seed: int) -> Path:
+def prepare_cloned_run(run_name: str, seed: int, architecture: str = "resnet") -> Path:
     safe_name = re.sub(r"[^a-zA-Z0-9_-]", "", run_name) or f"web-run-{int(time.time())}"
     run_dir = RUNS_DIR / safe_name
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -87,6 +87,7 @@ def prepare_cloned_run(run_name: str, seed: int) -> Path:
         dst.symlink_to(f"../stage7-1-multistep/{fn}")
     base_manifest = json.loads((RUNS_DIR / "stage7-3-k10" / "manifest.json").read_text(encoding="utf-8"))
     base_manifest["experiment_id"] = safe_name
+    base_manifest["model_architecture"] = architecture
     base_manifest["status"] = "prepared"
     base_manifest["model_seed"] = int(seed)
     base_manifest["artifacts"] = {
@@ -364,12 +365,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
 
         if self.path == "/api/jobs/train":
-            mode = body.get("mode", "pinn")
+            mode = body.get("mode", "temporal")
             seed = int(body.get("seed", 777))
             run_name = body.get("run_name") or f"web-{mode}-seed{seed}-{int(time.time()) % 10000}"
-            cli_cmd = "train-pinn" if mode == "pinn" else "train-k10"
+            if mode == "temporal":
+                cli_cmd, arch = "train-temporal", "temporal"
+            elif mode == "pinn":
+                cli_cmd, arch = "train-pinn", "resnet"
+            else:
+                cli_cmd, arch = "train-k10", "resnet"
             try:
-                run_dir = prepare_cloned_run(run_name, seed)
+                run_dir = prepare_cloned_run(run_name, seed, architecture=arch)
                 job = start_background_job(
                     "train",
                     [str(CLI_BIN), cli_cmd, str(run_dir.relative_to(PROJECT_ROOT))],

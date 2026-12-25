@@ -1,27 +1,35 @@
 # Blender-Rust-AI: Physics Prediction with Machine Learning
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![CI](https://github.com/kenanay/Blender-Rust-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/kenanay/Blender-Rust-AI/actions/workflows/ci.yml)
+[![Pages](https://github.com/kenanay/Blender-Rust-AI/actions/workflows/pages.yml/badge.svg)](https://kenanay.github.io/Blender-Rust-AI/)
 [![Rust](https://img.shields.io/badge/rust-1.99.1-orange.svg)](https://www.rust-lang.org/)
 [![Burn](https://img.shields.io/badge/burn-0.22.1-blue.svg)](https://burn.dev/)
 [![Git LFS](https://img.shields.io/badge/Git%20LFS-enabled-green.svg)](https://git-lfs.github.com/)
 
-> ML-based physics trajectory prediction using Blender simulations, Rust, and Burn framework. Achieves **22-23% drift reduction** via multi-step training.
+> End-to-end ML physics trajectory prediction platform using Blender rigid-body simulations, Rust, and Burn. Achieves **3.45x 10-step drift**, **0.0796 m hybrid RMSE**, **-95% pure ML ground penetrations (Stage 9 GRU)**, and **0 penetrations** in hybrid mode.
+
+**Live Web Studio (GitHub Pages):** https://kenanay.github.io/Blender-Rust-AI/  
+**Platform Documentation (TR):** [docs/PLATFORM_DOKUMANTASYONU.md](docs/PLATFORM_DOKUMANTASYONU.md)
 
 ## 🎯 Project Overview
 
-This project builds a machine learning system that predicts physics trajectories (free-fall and collisions) using ResNet neural networks trained on Blender rigid body simulation data. The system achieves significant improvements in multi-step rollout stability through direct K=10 multi-step training.
+This project builds a machine learning platform that predicts rigid-body physics trajectories (free-fall and ground collisions) using ResNet, Physics-Informed (PINN), Temporal GRU, and Multi-Model Ensemble networks trained on Blender simulation data.
 
-### Key Results
+### Key Results (v2.0.0)
 
-| Metric | Baseline | Final | Improvement |
-|--------|----------|-------|-------------|
-| **10-step drift** | 9.32x | **7.23x** | ✅ **-22.4%** |
-| **30-step drift** | 26.96x | **20.68x** | ✅ **-23.3%** |
-| **Energy drift** | 17% | **10.7%** | ✅ **-37%** |
-| **Penetrations** | Variable | **0** | ✅ **100% elimination** |
+| Metric | Stage 6.3 (1-Step) | Stage 7.3 (Legacy K=10) | Stage 7.4 (`AxisScales`) | Stage 8 (3-Model Ensemble) | **Stage 9 GRU (Single)** | **Stage 9 (5-Model Ensemble)** |
+|--------|-------------------:|------------------------:|-------------------------:|---------------------------:|-------------------------:|-------------------------------:|
+| **10-step Pure Pos RMSE** | — | 0.2327 m | 0.1254 m | 0.1010 m | **0.1004 m** | — |
+| **10-step Pure Drift** | 9.32x | 7.23x | 3.49x | **3.45x** | 5.72x | — |
+| **10-step Pure Penetrations** | 17 | 348 | 329 | 367 | **16 (-95.1%)** | — |
+| **10-step Hybrid Pos RMSE** | — | 0.2094 m | 0.1096 m | **0.0796 m** | 0.0997 m | **0.0823 m (Median 3.69 cm)** |
+| **10-step Hybrid Vel RMSE** | — | 1.3728 m/s | 0.7925 m/s | 1.1388 m/s | **0.3255 m/s** | 0.7899 m/s |
+| **10-step Hybrid Penetrations** | 0 | 0 | 0 | **0** | **0** | **0** |
+| **30-step Pure Pos RMSE** | — | 0.7160 m | 0.2870 m | **0.2318 m** | 0.2464 m | **0.2269 m (Hybrid, 0 pen)** |
 
-**Status**: ✅ Research Complete (v1.0.0-research)  
-**Completion**: 85% of planned scope (6.5/8 stages)
+**Status**: ✅ Production-Ready Research Platform (`v2.0.0`)  
+**Tests**: 95 unit tests + 4 doc-tests (GitHub Actions CI verified)
 
 ---
 
@@ -52,18 +60,28 @@ cargo test --workspace
 
 On exFAT volumes, set `CARGO_INCREMENTAL=0` in the environment before building or testing.
 
-### Quick Demo: 10-Step Rollout
+### Quick Demo: 10-Step Ensemble Rollout, Web Studio & Blender Add-on
 
 ```bash
-# Use best trained model (Stage 7.3, K=10 direct)
-cargo run --release --bin physics-ai-cli -- \
-  rollout output/runs/stage7-3-k10/best_model.bin 10 --hybrid
-```
+# 1) Stage 9 5-Model Heterogeneous Ensemble (ResNet + PINN + GRU, Hybrid mode)
+./target/release/physics-ai-cli rollout-ensemble 10 \
+  output/runs/stage7-4-k10-axis-scales/best_model.bin \
+  output/runs/stage8-k10-seed101/best_model.bin \
+  output/runs/stage8-k10-seed2026/best_model.bin \
+  output/runs/stage9-pinn-k10/best_model.bin \
+  output/runs/stage9-temporal-gru/best_model.bin \
+  --hybrid
 
-**Expected output**:
-- Drift: ~7.2x (pure ML) or ~8.7x (hybrid)
-- Penetrations: 0 (hybrid mode)
-- Energy drift: ~8.9% (hybrid)
+# 2) Launch local Blender-Rust-AI Web Studio (live CLI rollout, generate, train & 3D playback)
+python3 apps/web/server.py
+# Open http://127.0.0.1:8765 (or visit https://kenanay.github.io/Blender-Rust-AI/)
+
+# 3) Optional GPU build (Apple Silicon Metal / Vulkan / DX12 via Burn WGPU)
+CARGO_INCREMENTAL=0 cargo build --release --bin physics-ai-cli --features gpu
+
+# 4) Blender 3D Viewport Add-on
+# Edit > Preferences > Add-ons > Install from Disk -> blender/blender_rust_ai_addon.py
+```
 
 ---
 
