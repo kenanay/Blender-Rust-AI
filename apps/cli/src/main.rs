@@ -82,6 +82,15 @@ fn main() -> Result<()> {
             }
             train_cloth_command(Path::new(&args[2]), Path::new(&args[3]))
         }
+        "train-fluid" => {
+            if args.len() < 4 {
+                anyhow::bail!(
+                    "Kullanım: {} train-fluid <fluid_jsonl> <output_run_dir>",
+                    args[0]
+                );
+            }
+            train_fluid_command(Path::new(&args[2]), Path::new(&args[3]))
+        }
         "evaluate" => {
             if args.len() < 3 {
                 eprintln!("Hata: Model yolu gerekli");
@@ -201,6 +210,7 @@ fn print_usage() {
     println!("  train-secondary <jsonl> <out_dir>  Stage 11 Armature Secondary Motion (GRU)");
     println!("  train-multibody <jsonl> <out_dir>  Stage 12 Multi-Body 6-DoF GNN");
     println!("  train-cloth <jsonl> <out_dir>      Stage 13 Cloth MeshGraphNets (GNN)");
+    println!("  train-fluid <jsonl> <out_dir>      Stage 14 Fluid Particle GNN (GNS)");
     println!("  evaluate <model_path>     Eğitilmiş modeli test setinde değerlendirir");
     println!("  rollout <model> <steps> [options]  Sliding-window rollout evaluation");
     println!("  rollout-suite <model> [options]    Run 10/30/60-step evaluations");
@@ -1073,6 +1083,35 @@ fn train_cloth_command(jsonl_path: &Path, out_dir: &Path) -> Result<()> {
     save_training_history_to_csv(&history, &history_path)?;
     println!(
         "✅ Stage 13 Cloth MeshGraphNets complete: {} & {}",
+        model_path.display(),
+        report_path.display()
+    );
+    Ok(())
+}
+
+fn train_fluid_command(jsonl_path: &Path, out_dir: &Path) -> Result<()> {
+    use burn::tensor::Device;
+    use training::{save_training_history_to_csv, train_and_evaluate_fluid_particles};
+
+    std::fs::create_dir_all(out_dir)?;
+    let model_path = out_dir.join("fluid_model.bin");
+    let history_path = out_dir.join("fluid_training_history.csv");
+    let report_path = out_dir.join("fluid_test_report.json");
+
+    let device = Device::default();
+    device.seed(42);
+
+    let (history, _report) = train_and_evaluate_fluid_particles(
+        jsonl_path,
+        &model_path,
+        &report_path,
+        30,
+        device,
+    )?;
+
+    save_training_history_to_csv(&history, &history_path)?;
+    println!(
+        "✅ Stage 14 Fluid Particle GNN complete: {} & {}",
         model_path.display(),
         report_path.display()
     );

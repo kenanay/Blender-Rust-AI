@@ -248,6 +248,27 @@
 
     <section class="card">
       <h2>
+        <span>Stage 14: Akışkan / Partikül Simülasyonu (Fluid Particle GNN · 24 Partikül SPH)</span>
+        <div style="display:flex;gap:8px;align-items:center">
+          <select id="fluidSceneSelect" style="padding:4px 8px;font-size:12px"></select>
+          <span style="font-size:12px;color:var(--green)" id="fluidMeta">6 test sahnesi · R=0.55m</span>
+        </div>
+      </h2>
+      <div class="result-grid" style="grid-template-columns:repeat(3,1fr)">
+        <div class="mini-kpi"><div class="l">1-Adım Partikül RMSE</div><div class="v" style="color:var(--green)" id="fluidS1">—</div></div>
+        <div class="mini-kpi"><div class="l">10-Adım Rollout RMSE</div><div class="v" style="color:var(--accent)" id="fluidR10">—</div></div>
+        <div class="mini-kpi"><div class="l">Partikül / Yarıçap</div><div class="v" style="color:var(--violet)" id="fluidMeta2">24P · 0.55m</div></div>
+      </div>
+      <canvas id="fluidCanvas" width="1200" height="250"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>SPH Akışkan Ground Truth (3B Tank)</span>
+        <span><i class="dot" style="background:#34d399"></i>Stage 14 FluidParticleGNN (GNS) Rollout</span>
+        <span style="margin-left:auto" id="fluidFrameReadout">Adım: 0 / 35</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>
         <span>Stage 13: Kumaş Simülasyonu (Cloth MeshGraphNets · 16 Vertex / 24 Kenar)</span>
         <div style="display:flex;gap:8px;align-items:center">
           <select id="clothClipSelect" style="padding:4px 8px;font-size:12px"></select>
@@ -1007,6 +1028,90 @@
     }, 65);
 
     loadClothReport();
+
+    // Stage 14 Live 3D Fluid Particle Dam-Break Visualizer
+    let fluidData = null, fluidSceneIdx = 0, fluidFrame = 0;
+    const fluidCanvas = document.getElementById("fluidCanvas");
+    const fluidCtx = fluidCanvas.getContext("2d");
+    const fluidSceneSelect = document.getElementById("fluidSceneSelect");
+
+    const TANK_VERTS = [
+      [-1.0,-0.6,0.0],[1.0,-0.6,0.0],[1.0,0.6,0.0],[-1.0,0.6,0.0],
+      [-1.0,-0.6,1.6],[1.0,-0.6,1.6],[1.0,0.6,1.6],[-1.0,0.6,1.6],
+    ];
+    const TANK_EDGES = [
+      [0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]
+    ];
+
+    function projectFluid([x, y, z], offsetX) {
+      const yawF = 0.55, pitchF = 0.30;
+      const cy = Math.cos(yawF), sy = Math.sin(yawF);
+      const cp = Math.cos(pitchF), sp = Math.sin(pitchF);
+      const rx = x * cy - y * sy;
+      const ry = x * sy + y * cy;
+      const rz = z - 0.75;
+      const py = ry * cp - rz * sp;
+      const pz = ry * sp + rz * cp;
+      const scale = 310 / Math.max(1.8, 4.4 + py);
+      return [offsetX + rx * scale, fluidCanvas.height / 2 + 16 - pz * scale];
+    }
+
+    function drawFluidTank(particles, color, offsetX) {
+      const tPts = TANK_VERTS.map(v => projectFluid(v, offsetX));
+      fluidCtx.strokeStyle = "#22314d";
+      fluidCtx.lineWidth = 1.2;
+      fluidCtx.beginPath();
+      for (const [a, b] of TANK_EDGES) {
+        fluidCtx.moveTo(tPts[a][0], tPts[a][1]);
+        fluidCtx.lineTo(tPts[b][0], tPts[b][1]);
+      }
+      fluidCtx.stroke();
+
+      for (const p of particles) {
+        const [px, py] = projectFluid(p, offsetX);
+        fluidCtx.fillStyle = color;
+        fluidCtx.beginPath();
+        fluidCtx.arc(px, py, 5.2, 0, Math.PI * 2);
+        fluidCtx.fill();
+      }
+    }
+
+    async function loadFluidReport() {
+      try {
+        const res = await fetch("./fluid_report.json");
+        if (!res.ok) return;
+        fluidData = await res.json();
+        document.getElementById("fluidS1").textContent = `${fluidData.step1_pos_rmse_cm.toFixed(3)} cm`;
+        document.getElementById("fluidR10").textContent = `${fluidData.rollout10_pos_rmse_cm.toFixed(2)} cm`;
+        document.getElementById("fluidMeta2").textContent = `${fluidData.num_particles}P · ${fluidData.interaction_radius_m.toFixed(2)}m`;
+        fluidSceneSelect.innerHTML = "";
+        (fluidData.preview_scenes || []).forEach((s, i) => {
+          const opt = document.createElement("option");
+          opt.value = i;
+          opt.textContent = `${s.sim_id} (visc=${s.viscosity.toFixed(2)})`;
+          fluidSceneSelect.appendChild(opt);
+        });
+      } catch (_) {}
+    }
+    fluidSceneSelect.addEventListener("change", () => { fluidSceneIdx = parseInt(fluidSceneSelect.value, 10); fluidFrame = 0; });
+
+    setInterval(() => {
+      if (!fluidData?.preview_scenes?.length) return;
+      const sc = fluidData.preview_scenes[fluidSceneIdx];
+      const n = sc.frames.length;
+      fluidFrame = (fluidFrame + 1) % n;
+      const fr = sc.frames[fluidFrame];
+
+      fluidCtx.clearRect(0, 0, fluidCanvas.width, fluidCanvas.height);
+      fluidCtx.fillStyle = "#8fa0be"; fluidCtx.font = "12px sans-serif";
+      fluidCtx.fillText("SPH Akışkan Ground Truth (24 Partikül)", 190, 22);
+      fluidCtx.fillText("Stage 14 FluidParticleGNN (GNS) Rollout", 780, 22);
+      drawFluidTank(fr.true_pos, "#38bdf8", 300);
+      drawFluidTank(fr.pred_pos, "#34d399", 900);
+      document.getElementById("fluidFrameReadout").textContent = `Adım: ${fluidFrame + 1} / ${n}`;
+    }, 65);
+
+    loadFluidReport();
 
     // Serverless in-browser live 60 FPS rigid-body physics sandbox
     const sbCanvas = document.getElementById("sandboxCanvas");

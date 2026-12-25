@@ -573,6 +573,106 @@ impl ClothMeshGNN {
     }
 }
 
+/// Stage 14 Fluid Particle GNN (GNS-style Neighborhood Message-Passing Network).
+///
+/// Processes `P` fluid particles `[batch, P, 10]` (`pos(3), vel(3), wall_dists(3), viscosity(1)`),
+/// aggregates pairwise fluid interaction messages weighted by a smooth spatial radial kernel
+/// `w(d) = ReLU(1 - d / R)` (differentiable soft cutoff radius `R = 0.55m`),
+/// and predicts per-particle `[Δpos(3), Δvel(3)]`.
+#[derive(Module, Debug)]
+pub struct FluidParticleGNN {
+    node_enc: Linear,
+    edge_fc1: Linear,
+    edge_fc2: Linear,
+    node_upd: Linear,
+    res_block: ResBlock,
+    decoder: Linear,
+    activation: Relu,
+}
+
+impl FluidParticleGNN {
+    pub const NODE_DIM: usize = 10;
+    pub const EDGE_DIM: usize = 7;
+    pub const OUT_DIM: usize = 6;
+    pub const HIDDEN_SIZE: usize = 48;
+    pub const INTERACTION_RADIUS: f32 = 0.55;
+
+    pub fn new(device: &Device) -> Self {
+        Self {
+            node_enc: LinearConfig::new(Self::NODE_DIM, Self::HIDDEN_SIZE).init(device),
+            edge_fc1: LinearConfig::new(Self::HIDDEN_SIZE * 2 + Self::EDGE_DIM, Self::HIDDEN_SIZE)
+                .init(device),
+            edge_fc2: LinearConfig::new(Self::HIDDEN_SIZE, Self::HIDDEN_SIZE).init(device),
+            node_upd: LinearConfig::new(Self::HIDDEN_SIZE * 2, Self::HIDDEN_SIZE).init(device),
+            res_block: ResBlock::new(Self::HIDDEN_SIZE, device),
+            decoder: LinearConfig::new(Self::HIDDEN_SIZE, Self::OUT_DIM).init(device),
+            activation: Relu::new(),
+        }
+    }
+
+    /// Vectorized all-pairs soft-radius message passing over `[batch, P, 10] -> [batch, P, 6]`.
+    pub fn forward(&self, particle_feats: Tensor<3>) -> Tensor<3> {
+        let [batch_size, num_p, feat_dim] = particle_feats.shape().dims::<3>();
+        let device = particle_feats.device();
+
+        let flat_in = particle_feats.clone().reshape([batch_size * num_p, feat_dim]);
+        let h_flat = self.activation.forward(self.node_enc.forward(flat_in));
+        let h = h_flat.reshape([batch_size, num_p, Self::HIDDEN_SIZE]);
+
+        let pos = particle_feats.clone().slice([0..batch_size, 0..num_p, 0..3]);
+        let vel = particle_feats.slice([0..batch_size, 0..num_p, 3..6]);
+
+        // Broadcast pairwise tensors [B, P, P, D]
+        let pos_i = pos.clone().reshape([batch_size, num_p, 1, 3]).repeat_dim(2, num_p);
+        let pos_j = pos.reshape([batch_size, 1, num_p, 3]).repeat_dim(1, num_p);
+        let rel_pos = pos_j - pos_i;
+        let dist = (rel_pos.clone().powf_scalar(2.0).sum_dim(3) + 1e-6).sqrt();
+
+        // Smooth spatial kernel weight: w = ReLU(1 - dist / R), zeroing self-loops via (dist > 1e-3)
+        let r = Self::INTERACTION_RADIUS as f64;
+        let kernel = activation::relu(Tensor::ones_like(&dist) - dist.clone() / r);
+        let self_mask = Tensor::<4>::ones([batch_size, num_p, num_p, 1], &device)
+            - Tensor::<2>::eye(num_p, &device)
+                .reshape([1, num_p, num_p, 1])
+                .repeat_dim(0, batch_size);
+        let edge_weight = kernel * self_mask;
+
+        let vel_i = vel.clone().reshape([batch_size, num_p, 1, 3]).repeat_dim(2, num_p);
+        let vel_j = vel.reshape([batch_size, 1, num_p, 3]).repeat_dim(1, num_p);
+        let rel_vel = vel_j - vel_i;
+
+        let h_i = h
+            .clone()
+            .reshape([batch_size, num_p, 1, Self::HIDDEN_SIZE])
+            .repeat_dim(2, num_p);
+        let h_j = h
+            .clone()
+            .reshape([batch_size, 1, num_p, Self::HIDDEN_SIZE])
+            .repeat_dim(1, num_p);
+
+        let edge_in = Tensor::cat(vec![h_i, h_j, rel_pos, dist, rel_vel], 3)
+            .reshape([batch_size * num_p * num_p, Self::HIDDEN_SIZE * 2 + Self::EDGE_DIM]);
+        let msg = self.activation.forward(self.edge_fc1.forward(edge_in));
+        let msg = self
+            .activation
+            .forward(self.edge_fc2.forward(msg))
+            .reshape([batch_size, num_p, num_p, Self::HIDDEN_SIZE]);
+
+        let weighted_msg = msg * edge_weight;
+        let agg = weighted_msg
+            .sum_dim(2)
+            .reshape([batch_size * num_p, Self::HIDDEN_SIZE]);
+
+        let h_flat2 = h.reshape([batch_size * num_p, Self::HIDDEN_SIZE]);
+        let upd = Tensor::cat(vec![h_flat2, agg], 1);
+        let h_next = self.activation.forward(self.node_upd.forward(upd));
+        let h_next = self.res_block.forward(h_next);
+        self.decoder
+            .forward(h_next)
+            .reshape([batch_size, num_p, Self::OUT_DIM])
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -748,6 +848,18 @@ mod tests {
         assert_eq!(deltas.shape().dims::<3>(), [2, 16, 6]);
         for v in deltas.try_into_data().unwrap().try_to_vec::<f32>().unwrap() {
             assert!(v.is_finite(), "ClothMeshGNN output contains non-finite values");
+        }
+    }
+
+    #[test]
+    fn test_fluid_particle_gnn_forward() {
+        let device = Device::default();
+        let model = FluidParticleGNN::new(&device);
+        let particles = Tensor::<3>::ones([2, 24, 10], &device) * 0.2;
+        let deltas = model.forward(particles);
+        assert_eq!(deltas.shape().dims::<3>(), [2, 24, 6]);
+        for v in deltas.try_into_data().unwrap().try_to_vec::<f32>().unwrap() {
+            assert!(v.is_finite(), "FluidParticleGNN output contains non-finite values");
         }
     }
 }
