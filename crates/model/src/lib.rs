@@ -491,6 +491,88 @@ impl MultiBodyGNN {
     }
 }
 
+/// Stage 13 Cloth MeshGraphNets (Deformable Mesh GNN).
+///
+/// Processes a deformable mesh with `V` vertices, each carrying 10 features:
+/// `[pos(3), vel(3), is_pinned(1), wind(3)]`, passing bidirectional messages
+/// along structural mesh edges `[u, v]` to predict per-vertex `[Δpos(3), Δvel(3)]`.
+#[derive(Module, Debug)]
+pub struct ClothMeshGNN {
+    node_enc: Linear,
+    edge_fc1: Linear,
+    edge_fc2: Linear,
+    node_upd: Linear,
+    res_block: ResBlock,
+    decoder: Linear,
+    activation: Relu,
+}
+
+impl ClothMeshGNN {
+    pub const NODE_DIM: usize = 10;
+    pub const EDGE_DIM: usize = 4;
+    pub const OUT_DIM: usize = 6;
+    pub const HIDDEN_SIZE: usize = 48;
+
+    pub fn new(device: &Device) -> Self {
+        Self {
+            node_enc: LinearConfig::new(Self::NODE_DIM, Self::HIDDEN_SIZE).init(device),
+            edge_fc1: LinearConfig::new(Self::HIDDEN_SIZE * 2 + Self::EDGE_DIM, Self::HIDDEN_SIZE)
+                .init(device),
+            edge_fc2: LinearConfig::new(Self::HIDDEN_SIZE, Self::HIDDEN_SIZE).init(device),
+            node_upd: LinearConfig::new(Self::HIDDEN_SIZE * 2, Self::HIDDEN_SIZE).init(device),
+            res_block: ResBlock::new(Self::HIDDEN_SIZE, device),
+            decoder: LinearConfig::new(Self::HIDDEN_SIZE, Self::OUT_DIM).init(device),
+            activation: Relu::new(),
+        }
+    }
+
+    /// Forward pass over mesh vertices `[batch, V, 10]` with undirected mesh `edges: &[[usize; 2]]`.
+    pub fn forward(&self, node_feats: Tensor<3>, edges: &[[usize; 2]]) -> Tensor<3> {
+        let [batch_size, num_verts, feat_dim] = node_feats.shape().dims::<3>();
+        let device = node_feats.device();
+
+        let mut h_nodes = Vec::with_capacity(num_verts);
+        let mut pos_nodes = Vec::with_capacity(num_verts);
+        let mut agg: Vec<Tensor<2>> = (0..num_verts)
+            .map(|_| Tensor::<2>::zeros([batch_size, Self::HIDDEN_SIZE], &device))
+            .collect();
+
+        for v in 0..num_verts {
+            let x_v = node_feats
+                .clone()
+                .slice([0..batch_size, v..v + 1, 0..feat_dim])
+                .reshape([batch_size, feat_dim]);
+            pos_nodes.push(x_v.clone().slice([0..batch_size, 0..3]));
+            h_nodes.push(self.activation.forward(self.node_enc.forward(x_v)));
+        }
+
+        // Bidirectional message passing along structural mesh edges
+        for &[u, v] in edges {
+            for (src, dst) in [(u, v), (v, u)] {
+                let rel_pos = pos_nodes[src].clone() - pos_nodes[dst].clone();
+                let dist = (rel_pos.clone().powf_scalar(2.0).sum_dim(1) + 1e-6).sqrt();
+                let edge_in = Tensor::cat(
+                    vec![h_nodes[dst].clone(), h_nodes[src].clone(), rel_pos, dist],
+                    1,
+                );
+                let msg = self.activation.forward(self.edge_fc1.forward(edge_in));
+                let msg = self.activation.forward(self.edge_fc2.forward(msg));
+                agg[dst] = agg[dst].clone() + msg;
+            }
+        }
+
+        let mut outputs = Vec::with_capacity(num_verts);
+        for v in 0..num_verts {
+            let upd = Tensor::cat(vec![h_nodes[v].clone(), agg[v].clone()], 1);
+            let h_next = self.activation.forward(self.node_upd.forward(upd));
+            let h_next = self.res_block.forward(h_next);
+            outputs.push(self.decoder.forward(h_next));
+        }
+
+        Tensor::stack::<3>(outputs, 1)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -653,6 +735,19 @@ mod tests {
         assert_eq!(deltas.shape().dims::<3>(), [2, 3, 13]);
         for v in deltas.try_into_data().unwrap().try_to_vec::<f32>().unwrap() {
             assert!(v.is_finite(), "MultiBodyGNN output contains non-finite values");
+        }
+    }
+
+    #[test]
+    fn test_cloth_mesh_gnn_forward() {
+        let device = Device::default();
+        let model = ClothMeshGNN::new(&device);
+        let verts = Tensor::<3>::ones([2, 16, 10], &device) * 0.1;
+        let edges = [[0, 1], [1, 2], [2, 3], [0, 4], [4, 8]];
+        let deltas = model.forward(verts, &edges);
+        assert_eq!(deltas.shape().dims::<3>(), [2, 16, 6]);
+        for v in deltas.try_into_data().unwrap().try_to_vec::<f32>().unwrap() {
+            assert!(v.is_finite(), "ClothMeshGNN output contains non-finite values");
         }
     }
 }

@@ -248,6 +248,28 @@
 
     <section class="card">
       <h2>
+        <span>Stage 13: Kumaş Simülasyonu (Cloth MeshGraphNets · 16 Vertex / 24 Kenar)</span>
+        <div style="display:flex;gap:8px;align-items:center">
+          <select id="clothClipSelect" style="padding:4px 8px;font-size:12px"></select>
+          <span style="font-size:12px;color:var(--green)" id="clothMeta">6 test klibi · 4 sabitleme</span>
+        </div>
+      </h2>
+      <div class="result-grid" style="grid-template-columns:repeat(3,1fr)">
+        <div class="mini-kpi"><div class="l">1-Adım Vertex RMSE</div><div class="v" style="color:var(--green)" id="clothS1">—</div></div>
+        <div class="mini-kpi"><div class="l">10-Adım Rollout Vertex RMSE</div><div class="v" style="color:var(--accent)" id="clothR10">—</div></div>
+        <div class="mini-kpi"><div class="l">Ağ Topolojisi</div><div class="v" style="color:var(--violet)" id="clothTopo">16V / 24E</div></div>
+      </div>
+      <canvas id="clothCanvas" width="1200" height="250"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>Blender Cloth Ground Truth</span>
+        <span><i class="dot" style="background:#34d399"></i>Stage 13 ClothMeshGNN Rollout</span>
+        <span><i class="dot" style="background:#fbbf24"></i>Sabitlenmiş (Pinned) Üst Köşeler</span>
+        <span style="margin-left:auto" id="clothFrameReadout">Adım: 0 / 35</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>
         <span>Stage 12: 6-DoF Dönmeli + Çoklu Cisim (Multi-Body GNN · 3 Küp Çarpışması)</span>
         <div style="display:flex;gap:8px;align-items:center">
           <select id="mbSceneSelect" style="padding:4px 8px;font-size:12px"></select>
@@ -910,6 +932,81 @@
     }, 65);
 
     loadMultibodyReport();
+
+    // Stage 13 Live 3D Deformable Cloth MeshGraphNets Visualizer
+    let clothData = null, clothClipIdx = 0, clothFrame = 0;
+    const clothCanvas = document.getElementById("clothCanvas");
+    const clothCtx = clothCanvas.getContext("2d");
+    const clothClipSelect = document.getElementById("clothClipSelect");
+
+    function projectCloth([x, y, z], offsetX) {
+      const yawC = 0.72, pitchC = 0.25;
+      const cy = Math.cos(yawC), sy = Math.sin(yawC);
+      const cp = Math.cos(pitchC), sp = Math.sin(pitchC);
+      const rx = x * cy - y * sy;
+      const ry = x * sy + y * cy;
+      const rz = z - 1.3;
+      const py = ry * cp - rz * sp;
+      const pz = ry * sp + rz * cp;
+      const scale = 330 / Math.max(1.8, 4.2 + py);
+      return [offsetX + rx * scale, clothCanvas.height / 2 + 10 - pz * scale];
+    }
+
+    function drawClothMesh(verts, edges, pinned, color, offsetX) {
+      const pts = verts.map(v => projectCloth(v, offsetX));
+      clothCtx.strokeStyle = color;
+      clothCtx.lineWidth = 2.0;
+      clothCtx.beginPath();
+      for (const [u, v] of edges) {
+        clothCtx.moveTo(pts[u][0], pts[u][1]);
+        clothCtx.lineTo(pts[v][0], pts[v][1]);
+      }
+      clothCtx.stroke();
+      const pinSet = new Set(pinned);
+      pts.forEach((p, idx) => {
+        clothCtx.fillStyle = pinSet.has(idx) ? "#fbbf24" : color;
+        clothCtx.beginPath();
+        clothCtx.arc(p[0], p[1], pinSet.has(idx) ? 4.5 : 3.0, 0, Math.PI * 2);
+        clothCtx.fill();
+      });
+    }
+
+    async function loadClothReport() {
+      try {
+        const res = await fetch("./cloth_report.json");
+        if (!res.ok) return;
+        clothData = await res.json();
+        document.getElementById("clothS1").textContent = `${clothData.step1_pos_rmse_cm.toFixed(3)} cm`;
+        document.getElementById("clothR10").textContent = `${clothData.rollout10_pos_rmse_cm.toFixed(2)} cm`;
+        document.getElementById("clothTopo").textContent = `${clothData.num_vertices}V / ${clothData.num_edges}E`;
+        clothClipSelect.innerHTML = "";
+        (clothData.preview_clips || []).forEach((c, i) => {
+          const opt = document.createElement("option");
+          opt.value = i;
+          opt.textContent = `${c.sim_id} (wind [${c.wind.map(w => w.toFixed(2)).join(", ")}])`;
+          clothClipSelect.appendChild(opt);
+        });
+      } catch (_) {}
+    }
+    clothClipSelect.addEventListener("change", () => { clothClipIdx = parseInt(clothClipSelect.value, 10); clothFrame = 0; });
+
+    setInterval(() => {
+      if (!clothData?.preview_clips?.length) return;
+      const cl = clothData.preview_clips[clothClipIdx];
+      const n = cl.frames.length;
+      clothFrame = (clothFrame + 1) % n;
+      const fr = cl.frames[clothFrame];
+
+      clothCtx.clearRect(0, 0, clothCanvas.width, clothCanvas.height);
+      clothCtx.fillStyle = "#8fa0be"; clothCtx.font = "12px sans-serif";
+      clothCtx.fillText("Blender Cloth + Wind Ground Truth", 190, 22);
+      clothCtx.fillText("Stage 13 ClothMeshGNN Rollout", 800, 22);
+      drawClothMesh(fr.true_pos, clothData.edges, clothData.pinned, "#38bdf8", 300);
+      drawClothMesh(fr.pred_pos, clothData.edges, clothData.pinned, "#34d399", 900);
+      document.getElementById("clothFrameReadout").textContent = `Adım: ${clothFrame + 1} / ${n}`;
+    }, 65);
+
+    loadClothReport();
 
     // Serverless in-browser live 60 FPS rigid-body physics sandbox
     const sbCanvas = document.getElementById("sandboxCanvas");

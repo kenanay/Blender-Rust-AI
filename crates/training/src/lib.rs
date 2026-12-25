@@ -16,6 +16,7 @@ mod smoke_test_resnet;
 mod train_multistep;
 mod train_resnet;
 mod trainer;
+mod trainer_cloth;
 mod trainer_inverse;
 mod trainer_multibody;
 mod trainer_resnet;
@@ -54,6 +55,9 @@ pub use train_multistep::{
 };
 pub use train_resnet::train_resnet_full;
 pub use trainer::PhysicsTrainer;
+pub use trainer_cloth::{
+    train_and_evaluate_cloth_mesh, ClothEvaluationReport, ClothPreviewClip, ClothPreviewFrame,
+};
 pub use trainer_inverse::{
     train_and_evaluate_inverse_physics, InverseEvaluationReport, InverseParamMetrics,
     InverseSamplePrediction,
