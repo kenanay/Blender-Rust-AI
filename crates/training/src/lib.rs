@@ -17,6 +17,7 @@ mod train_multistep;
 mod train_resnet;
 mod trainer;
 mod trainer_inverse;
+mod trainer_multibody;
 mod trainer_resnet;
 mod trainer_secondary;
 mod trainer_temporal;
@@ -56,6 +57,10 @@ pub use trainer::PhysicsTrainer;
 pub use trainer_inverse::{
     train_and_evaluate_inverse_physics, InverseEvaluationReport, InverseParamMetrics,
     InverseSamplePrediction,
+};
+pub use trainer_multibody::{
+    train_and_evaluate_multibody_6dof, MultiBodyEvaluationReport, MultiBodyPreviewFrame,
+    MultiBodyPreviewScene,
 };
 pub use trainer_resnet::PhysicsResNetTrainer;
 pub use trainer_secondary::{

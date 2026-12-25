@@ -64,6 +64,15 @@ fn main() -> Result<()> {
             }
             train_secondary_command(Path::new(&args[2]), Path::new(&args[3]))
         }
+        "train-multibody" => {
+            if args.len() < 4 {
+                anyhow::bail!(
+                    "Kullanım: {} train-multibody <multibody_jsonl> <output_run_dir>",
+                    args[0]
+                );
+            }
+            train_multibody_command(Path::new(&args[2]), Path::new(&args[3]))
+        }
         "evaluate" => {
             if args.len() < 3 {
                 eprintln!("Hata: Model yolu gerekli");
@@ -181,6 +190,7 @@ fn print_usage() {
     println!("  train-temporal [run_dir]  Stage 9 Temporal GRU K=10 training");
     println!("  train-inverse [run_dir]   Stage 10 Inverse Physics (infer restitution/friction/gravity)");
     println!("  train-secondary <jsonl> <out_dir>  Stage 11 Armature Secondary Motion (GRU)");
+    println!("  train-multibody <jsonl> <out_dir>  Stage 12 Multi-Body 6-DoF GNN");
     println!("  evaluate <model_path>     Eğitilmiş modeli test setinde değerlendirir");
     println!("  rollout <model> <steps> [options]  Sliding-window rollout evaluation");
     println!("  rollout-suite <model> [options]    Run 10/30/60-step evaluations");
@@ -995,6 +1005,35 @@ fn train_secondary_command(jsonl_path: &Path, out_dir: &Path) -> Result<()> {
     save_training_history_to_csv(&history, &history_path)?;
     println!(
         "✅ Stage 11 Secondary Motion complete: {} & {}",
+        model_path.display(),
+        report_path.display()
+    );
+    Ok(())
+}
+
+fn train_multibody_command(jsonl_path: &Path, out_dir: &Path) -> Result<()> {
+    use burn::tensor::Device;
+    use training::{save_training_history_to_csv, train_and_evaluate_multibody_6dof};
+
+    std::fs::create_dir_all(out_dir)?;
+    let model_path = out_dir.join("multibody_model.bin");
+    let history_path = out_dir.join("multibody_training_history.csv");
+    let report_path = out_dir.join("multibody_test_report.json");
+
+    let device = Device::default();
+    device.seed(42);
+
+    let (history, _report) = train_and_evaluate_multibody_6dof(
+        jsonl_path,
+        &model_path,
+        &report_path,
+        45,
+        device,
+    )?;
+
+    save_training_history_to_csv(&history, &history_path)?;
+    println!(
+        "✅ Stage 12 Multi-Body 6-DoF GNN complete: {} & {}",
         model_path.display(),
         report_path.display()
     );

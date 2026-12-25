@@ -248,6 +248,28 @@
 
     <section class="card">
       <h2>
+        <span>Stage 12: 6-DoF Dönmeli + Çoklu Cisim (Multi-Body GNN · 3 Küp Çarpışması)</span>
+        <div style="display:flex;gap:8px;align-items:center">
+          <select id="mbSceneSelect" style="padding:4px 8px;font-size:12px"></select>
+          <span style="font-size:12px;color:var(--green)" id="mbMeta">10 test sahnesi × 3 küp</span>
+        </div>
+      </h2>
+      <div class="result-grid" style="grid-template-columns:repeat(4,1fr)">
+        <div class="mini-kpi"><div class="l">1-Adım Pos RMSE</div><div class="v" style="color:var(--green)" id="mbS1Pos">—</div></div>
+        <div class="mini-kpi"><div class="l">1-Adım Dönüş Hatası</div><div class="v" style="color:var(--accent)" id="mbS1Rot">—</div></div>
+        <div class="mini-kpi"><div class="l">10-Adım Rollout Pos</div><div class="v" style="color:var(--violet)" id="mbR10Pos">—</div></div>
+        <div class="mini-kpi"><div class="l">10-Adım Dönüş Hatası</div><div class="v" style="color:var(--amber)" id="mbR10Rot">—</div></div>
+      </div>
+      <canvas id="mbCanvas" width="1200" height="260"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>Blender Ground Truth (3 Küp · 6-DoF)</span>
+        <span><i class="dot" style="background:#34d399"></i>Stage 12 MultiBodyGNN Tahmini (Kuaterniyon + Mesaj Geçişi)</span>
+        <span style="margin-left:auto" id="mbFrameReadout">Adım: 0 / 40</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>
         <span>Stage 11: İskelet / İkincil Hareket (Armature Spring-Bone GRU)</span>
         <div style="display:flex;gap:8px;align-items:center">
           <select id="secClipSelect" style="padding:4px 8px;font-size:12px"></select>
@@ -785,6 +807,109 @@
     }, 33);
 
     loadSecondaryReport();
+
+    // Stage 12 Live 3D 6-DoF Multi-Body Rotating Cubes Visualizer
+    let mbData = null, mbSceneIdx = 0, mbFrame = 0;
+    const mbCanvas = document.getElementById("mbCanvas");
+    const mbCtx = mbCanvas.getContext("2d");
+    const mbSceneSelect = document.getElementById("mbSceneSelect");
+
+    const CUBE_VERTS = [
+      [-0.2,-0.2,-0.2],[0.2,-0.2,-0.2],[0.2,0.2,-0.2],[-0.2,0.2,-0.2],
+      [-0.2,-0.2,0.2],[0.2,-0.2,0.2],[0.2,0.2,0.2],[-0.2,0.2,0.2],
+    ];
+    const CUBE_EDGES = [
+      [0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]
+    ];
+
+    function rotByQuat([vx, vy, vz], [w, x, y, z]) {
+      const tx = 2 * (y * vz - z * vy);
+      const ty = 2 * (z * vx - x * vz);
+      const tz = 2 * (x * vy - y * vx);
+      return [
+        vx + w * tx + (y * tz - z * ty),
+        vy + w * ty + (z * tx - x * tz),
+        vz + w * tz + (x * ty - y * tx),
+      ];
+    }
+
+    function projectMb([x, y, z], offsetX) {
+      const yawM = 0.65, pitchM = 0.35;
+      const cy = Math.cos(yawM), sy = Math.sin(yawM);
+      const cp = Math.cos(pitchM), sp = Math.sin(pitchM);
+      const rx = x * cy - y * sy;
+      const ry = x * sy + y * cy;
+      const rz = z - 0.9;
+      const py = ry * cp - rz * sp;
+      const pz = ry * sp + rz * cp;
+      const scale = 340 / Math.max(1.8, 4.4 + py);
+      return [offsetX + rx * scale, mbCanvas.height / 2 + 20 - pz * scale];
+    }
+
+    function drawCube(pos, quat, color, offsetX) {
+      const pts = CUBE_VERTS.map(v => {
+        const rv = rotByQuat(v, quat);
+        return projectMb([rv[0] + pos[0], rv[1] + pos[1], rv[2] + pos[2]], offsetX);
+      });
+      mbCtx.strokeStyle = color;
+      mbCtx.lineWidth = 1.9;
+      mbCtx.beginPath();
+      for (const [a, b] of CUBE_EDGES) {
+        mbCtx.moveTo(pts[a][0], pts[a][1]);
+        mbCtx.lineTo(pts[b][0], pts[b][1]);
+      }
+      mbCtx.stroke();
+    }
+
+    async function loadMultibodyReport() {
+      try {
+        const res = await fetch("./multibody_report.json");
+        if (!res.ok) return;
+        mbData = await res.json();
+        document.getElementById("mbS1Pos").textContent = `${mbData.step1_pos_rmse_m.toFixed(4)} m`;
+        document.getElementById("mbS1Rot").textContent = `${mbData.step1_rot_err_deg.toFixed(2)}°`;
+        document.getElementById("mbR10Pos").textContent = `${mbData.rollout10_pos_rmse_m.toFixed(4)} m`;
+        document.getElementById("mbR10Rot").textContent = `${mbData.rollout10_rot_err_deg.toFixed(1)}°`;
+        mbSceneSelect.innerHTML = "";
+        (mbData.preview_scenes || []).forEach((s, i) => {
+          const opt = document.createElement("option");
+          opt.value = i;
+          opt.textContent = `${s.sim_id} (${s.rollout_steps} adım)`;
+          mbSceneSelect.appendChild(opt);
+        });
+      } catch (_) {}
+    }
+    mbSceneSelect.addEventListener("change", () => { mbSceneIdx = parseInt(mbSceneSelect.value, 10); mbFrame = 0; });
+
+    setInterval(() => {
+      if (!mbData?.preview_scenes?.length) return;
+      const sc = mbData.preview_scenes[mbSceneIdx];
+      const n = sc.frames.length;
+      mbFrame = (mbFrame + 1) % n;
+      const fr = sc.frames[mbFrame];
+
+      mbCtx.clearRect(0, 0, mbCanvas.width, mbCanvas.height);
+      mbCtx.fillStyle = "#8fa0be"; mbCtx.font = "12px sans-serif";
+      mbCtx.fillText("Blender Ground Truth (3 Küp · 6-DoF)", 190, 22);
+      mbCtx.fillText("Stage 12 MultiBodyGNN Rollout (3 Küp · 6-DoF)", 760, 22);
+
+      for (const ox of [300, 900]) {
+        mbCtx.strokeStyle = "#1b2840"; mbCtx.lineWidth = 1;
+        for (let k = -1; k <= 1; k++) {
+          let a = projectMb([k * 0.8, -0.8, 0], ox), b = projectMb([k * 0.8, 0.8, 0], ox);
+          mbCtx.beginPath(); mbCtx.moveTo(a[0], a[1]); mbCtx.lineTo(b[0], b[1]); mbCtx.stroke();
+          a = projectMb([-0.8, k * 0.8, 0], ox); b = projectMb([0.8, k * 0.8, 0], ox);
+          mbCtx.beginPath(); mbCtx.moveTo(a[0], a[1]); mbCtx.lineTo(b[0], b[1]); mbCtx.stroke();
+        }
+      }
+      for (let i = 0; i < 3; i++) {
+        drawCube(fr.true_pos[i], fr.true_quat[i], "#38bdf8", 300);
+        drawCube(fr.pred_pos[i], fr.pred_quat[i], "#34d399", 900);
+      }
+      document.getElementById("mbFrameReadout").textContent = `Adım: ${mbFrame + 1} / ${n}`;
+    }, 65);
+
+    loadMultibodyReport();
 
     // Serverless in-browser live 60 FPS rigid-body physics sandbox
     const sbCanvas = document.getElementById("sandboxCanvas");
