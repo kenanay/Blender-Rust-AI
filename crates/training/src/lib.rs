@@ -18,6 +18,7 @@ mod train_resnet;
 mod trainer;
 mod trainer_inverse;
 mod trainer_resnet;
+mod trainer_secondary;
 mod trainer_temporal;
 
 pub use config::TrainingConfig;
@@ -57,6 +58,10 @@ pub use trainer_inverse::{
     InverseSamplePrediction,
 };
 pub use trainer_resnet::PhysicsResNetTrainer;
+pub use trainer_secondary::{
+    train_and_evaluate_secondary_motion, BoneAngleMetrics, SecondaryClipPreview,
+    SecondaryEvaluationReport,
+};
 pub use trainer_temporal::{train_multistep_temporal, PhysicsTemporalTrainer};
 
 // Re-export burn types for convenience

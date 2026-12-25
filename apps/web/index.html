@@ -248,6 +248,26 @@
 
     <section class="card">
       <h2>
+        <span>Stage 11: İskelet / İkincil Hareket (Armature Spring-Bone GRU)</span>
+        <div style="display:flex;gap:8px;align-items:center">
+          <select id="secClipSelect" style="padding:4px 8px;font-size:12px"></select>
+          <span style="font-size:12px;color:var(--green)" id="secMeta">MAE 0.99° · R² 0.84</span>
+        </div>
+      </h2>
+      <div class="result-grid" style="grid-template-columns:repeat(3,1fr)">
+        <div class="mini-kpi"><div class="l">Mid Kemik (MAE / R²)</div><div class="v" style="color:var(--green)" id="secMid">—</div></div>
+        <div class="mini-kpi"><div class="l">Tip Kemik (MAE / R²)</div><div class="v" style="color:var(--accent)" id="secTip">—</div></div>
+        <div class="mini-kpi"><div class="l">Genel Açısal Hata</div><div class="v" style="color:var(--violet)" id="secAll">—</div></div>
+      </div>
+      <canvas id="secCanvas" width="1200" height="220"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>Blender Ground Truth (Root → Mid → Tip)</span>
+        <span><i class="dot" style="background:#34d399"></i>Stage 11 GRU Tahmini (Anlık İkincil Hareket)</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>
         <span>Stage 10: Ters Fizik (Inverse Physics — Yörüngeden Fizik Parametresi Tahmini)</span>
         <span style="font-size:12px;color:var(--muted)" id="invMeta">12 görünmemiş test simülasyonu</span>
       </h2>
@@ -701,6 +721,70 @@
       } catch (_) {}
     }
     loadInverseReport();
+
+    // Stage 11 Live Armature Secondary Motion Visualizer
+    let secData = null, secClipIdx = 0, secFrame = 0;
+    const secCanvas = document.getElementById("secCanvas");
+    const secCtx = secCanvas.getContext("2d");
+    const secClipSelect = document.getElementById("secClipSelect");
+
+    async function loadSecondaryReport() {
+      try {
+        const res = await fetch("./secondary_report.json");
+        if (!res.ok) return;
+        secData = await res.json();
+        document.getElementById("secMid").textContent = `${secData.mid_bone.mae_deg.toFixed(2)}° · R² ${secData.mid_bone.r2.toFixed(3)}`;
+        document.getElementById("secTip").textContent = `${secData.tip_bone.mae_deg.toFixed(2)}° · R² ${secData.tip_bone.r2.toFixed(3)}`;
+        document.getElementById("secAll").textContent = `${secData.overall_mae_deg.toFixed(2)}° · R² ${secData.overall_r2.toFixed(3)}`;
+        document.getElementById("secMeta").textContent = `${secData.num_test_clips} test klibi · 20-kare GRU`;
+        secClipSelect.innerHTML = "";
+        (secData.preview_clips || []).forEach((c, i) => {
+          const opt = document.createElement("option");
+          opt.value = i;
+          opt.textContent = `${c.clip_id} (k=${c.stiffness.toFixed(1)}, c=${c.damping.toFixed(1)})`;
+          secClipSelect.appendChild(opt);
+        });
+      } catch (_) {}
+    }
+    secClipSelect.addEventListener("change", () => { secClipIdx = parseInt(secClipSelect.value, 10); secFrame = 0; });
+
+    function drawBoneChain(ctx, rx, rz, midP, tipP, color, offsetX) {
+      const len = 58;
+      const x0 = offsetX + rx * 95;
+      const y0 = 125 - rz * 95;
+      const x1 = x0 + Math.cos(midP) * len;
+      const y1 = y0 - Math.sin(midP) * len;
+      const x2 = x1 + Math.cos(midP + tipP) * len;
+      const y2 = y1 - Math.sin(midP + tipP) * len;
+
+      ctx.strokeStyle = color; ctx.lineWidth = 4; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      for (const [jx, jy, r] of [[x0, y0, 6], [x1, y1, 5], [x2, y2, 4]]) {
+        ctx.fillStyle = color; ctx.beginPath(); ctx.arc(jx, jy, r, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    setInterval(() => {
+      if (!secData?.preview_clips?.length) return;
+      const clip = secData.preview_clips[secClipIdx];
+      const n = clip.root_pos.length;
+      secFrame = (secFrame + 1) % n;
+      const [rx, , rz] = clip.root_pos[secFrame];
+      const ta = clip.true_angles[secFrame];
+      const pa = clip.pred_angles[secFrame];
+
+      secCtx.clearRect(0, 0, secCanvas.width, secCanvas.height);
+      // Overlay side-by-side: Pitch (left) & Roll (right)
+      secCtx.fillStyle = "#8fa0be"; secCtx.font = "12px sans-serif";
+      secCtx.fillText("Pitch Düzlemi (Ground Truth vs GRU)", 180, 22);
+      secCtx.fillText("Roll Düzlemi (Ground Truth vs GRU)", 780, 22);
+      drawBoneChain(secCtx, rx, rz, ta[0], ta[2], "#38bdf8", 300);
+      drawBoneChain(secCtx, rx, rz, pa[0], pa[2], "#34d399", 300);
+      drawBoneChain(secCtx, rx, rz, ta[1], ta[3], "#38bdf8", 900);
+      drawBoneChain(secCtx, rx, rz, pa[1], pa[3], "#34d399", 900);
+    }, 33);
+
+    loadSecondaryReport();
 
     // Serverless in-browser live 60 FPS rigid-body physics sandbox
     const sbCanvas = document.getElementById("sandboxCanvas");

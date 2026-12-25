@@ -354,6 +354,53 @@ impl InversePhysicsNet {
     }
 }
 
+/// Stage 11 Armature Secondary Motion Network (GRU Sequence -> Spring-Bone Angles).
+///
+/// Consumes `[batch, seq_len, 9]` (`root_pos[3], root_vel[3], root_yaw, stiffness, damping`)
+/// and predicts `[batch, 4]` (`mid_pitch, mid_roll, tip_pitch, tip_roll` in radians).
+#[derive(Module, Debug)]
+pub struct SecondaryMotionNet {
+    gru: PhysicsGRUCell,
+    res_block: ResBlock,
+    fc_mid: Linear,
+    fc_out: Linear,
+    activation: Relu,
+}
+
+impl SecondaryMotionNet {
+    pub const INPUT_DIM: usize = 9;
+    pub const HIDDEN_SIZE: usize = 64;
+    pub const OUTPUT_DIM: usize = 4;
+
+    pub fn new(device: &Device) -> Self {
+        Self {
+            gru: PhysicsGRUCell::new(Self::INPUT_DIM, Self::HIDDEN_SIZE, device),
+            res_block: ResBlock::new(Self::HIDDEN_SIZE, device),
+            fc_mid: LinearConfig::new(Self::HIDDEN_SIZE, 32).init(device),
+            fc_out: LinearConfig::new(32, Self::OUTPUT_DIM).init(device),
+            activation: Relu::new(),
+        }
+    }
+
+    pub fn forward_sequence(&self, seq: Tensor<3>) -> Tensor<2> {
+        let [batch_size, seq_len, feat_dim] = seq.shape().dims::<3>();
+        let device = seq.device();
+        let mut h = Tensor::<2>::zeros([batch_size, Self::HIDDEN_SIZE], &device);
+
+        for t in 0..seq_len {
+            let x_t = seq
+                .clone()
+                .slice([0..batch_size, t..t + 1, 0..feat_dim])
+                .reshape([batch_size, feat_dim]);
+            h = self.gru.step(x_t, h);
+        }
+
+        let h = self.res_block.forward(h);
+        let h = self.activation.forward(self.fc_mid.forward(h));
+        self.fc_out.forward(h)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -492,6 +539,18 @@ mod tests {
         assert_eq!(out.shape().dims::<2>(), [4, 3]);
         for v in out.try_into_data().unwrap().try_to_vec::<f32>().unwrap() {
             assert!(v.is_finite(), "Inverse physics output contains non-finite values");
+        }
+    }
+
+    #[test]
+    fn test_secondary_motion_net_forward_sequence() {
+        let device = Device::default();
+        let model = SecondaryMotionNet::new(&device);
+        let seq = Tensor::<3>::ones([4, 20, 9], &device) * 0.25;
+        let out = model.forward_sequence(seq);
+        assert_eq!(out.shape().dims::<2>(), [4, 4]);
+        for v in out.try_into_data().unwrap().try_to_vec::<f32>().unwrap() {
+            assert!(v.is_finite(), "Secondary motion output contains non-finite values");
         }
     }
 }

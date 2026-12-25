@@ -309,7 +309,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_json(job)
             return
 
-        if self.path in ("/trajectories.json", "/runs.json", "/inverse_report.json"):
+        if self.path in ("/trajectories.json", "/runs.json", "/inverse_report.json", "/secondary_report.json"):
             file_path = WEB_DIR / self.path.lstrip("/")
             if file_path.exists():
                 body = file_path.read_bytes()
