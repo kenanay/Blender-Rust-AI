@@ -1,0 +1,129 @@
+{
+  "num_simulations": 12,
+  "seq_len": 60,
+  "restitution": {
+    "mae": 0.09268828481435776,
+    "rmse": 0.11438404412823056,
+    "r2": 0.37523445649709875
+  },
+  "friction": {
+    "mae": 0.18320615217089653,
+    "rmse": 0.21009944822380208,
+    "r2": 0.12832441661329008
+  },
+  "gravity": {
+    "mae": 1.5232974290847778,
+    "rmse": 1.8072461436988285,
+    "r2": 0.6308659100165646
+  },
+  "samples": [
+    {
+      "simulation_id": "inv-0001",
+      "true_restitution": 0.6407,
+      "pred_restitution": 0.50952286,
+      "true_friction": 0.5452,
+      "pred_friction": 0.22256558,
+      "true_gravity": 12.6171,
+      "pred_gravity": 11.789801
+    },
+    {
+      "simulation_id": "inv-0003",
+      "true_restitution": 0.5423,
+      "pred_restitution": 0.5353369,
+      "true_friction": 0.7518,
+      "pred_friction": 0.5941872,
+      "true_gravity": 11.537,
+      "pred_gravity": 8.846109
+    },
+    {
+      "simulation_id": "inv-0011",
+      "true_restitution": 0.8258,
+      "pred_restitution": 0.7960367,
+      "true_friction": 0.6013,
+      "pred_friction": 0.42909214,
+      "true_gravity": 9.0248,
+      "pred_gravity": 7.990335
+    },
+    {
+      "simulation_id": "inv-0013",
+      "true_restitution": 0.5613,
+      "pred_restitution": 0.6526524,
+      "true_friction": 0.8076,
+      "pred_friction": 0.69050306,
+      "true_gravity": 8.7637,
+      "pred_gravity": 11.259627
+    },
+    {
+      "simulation_id": "inv-0014",
+      "true_restitution": 0.6762,
+      "pred_restitution": 0.7318689,
+      "true_friction": 0.5778,
+      "pred_friction": 0.71889085,
+      "true_gravity": 9.0405,
+      "pred_gravity": 9.001031
+    },
+    {
+      "simulation_id": "inv-0020",
+      "true_restitution": 0.304,
+      "pred_restitution": 0.49231887,
+      "true_friction": 0.735,
+      "pred_friction": 0.59958947,
+      "true_gravity": 6.7262,
+      "pred_gravity": 6.5229344
+    },
+    {
+      "simulation_id": "inv-0037",
+      "true_restitution": 0.622,
+      "pred_restitution": 0.5826288,
+      "true_friction": 0.53069997,
+      "pred_friction": 0.59519035,
+      "true_gravity": 5.2066,
+      "pred_gravity": 5.8733525
+    },
+    {
+      "simulation_id": "inv-0055",
+      "true_restitution": 0.67759997,
+      "pred_restitution": 0.6976492,
+      "true_friction": 0.109099954,
+      "pred_friction": 0.40050608,
+      "true_gravity": 14.759399,
+      "pred_gravity": 13.088349
+    },
+    {
+      "simulation_id": "inv-0066",
+      "true_restitution": 0.562,
+      "pred_restitution": 0.7758483,
+      "true_friction": 0.43809998,
+      "pred_friction": 0.31762335,
+      "true_gravity": 12.933399,
+      "pred_gravity": 10.046853
+    },
+    {
+      "simulation_id": "inv-0095",
+      "true_restitution": 0.4174,
+      "pred_restitution": 0.4922514,
+      "true_friction": 0.858,
+      "pred_friction": 0.43013063,
+      "true_gravity": 13.586901,
+      "pred_gravity": 12.52478
+    },
+    {
+      "simulation_id": "inv-0099",
+      "true_restitution": 0.3488,
+      "pred_restitution": 0.5273897,
+      "true_friction": 0.54099995,
+      "pred_friction": 0.44604185,
+      "true_gravity": 14.7773,
+      "pred_gravity": 12.130518
+    },
+    {
+      "simulation_id": "inv-0100",
+      "true_restitution": 0.677,
+      "pred_restitution": 0.59469414,
+      "true_friction": 0.14889997,
+      "pred_friction": 0.30211976,
+      "true_gravity": 11.333099,
+      "pred_gravity": 9.278098
+    }
+  ]
+}

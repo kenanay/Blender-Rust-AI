@@ -16,6 +16,7 @@ mod smoke_test_resnet;
 mod train_multistep;
 mod train_resnet;
 mod trainer;
+mod trainer_inverse;
 mod trainer_resnet;
 mod trainer_temporal;
 
@@ -51,6 +52,10 @@ pub use train_multistep::{
 };
 pub use train_resnet::train_resnet_full;
 pub use trainer::PhysicsTrainer;
+pub use trainer_inverse::{
+    train_and_evaluate_inverse_physics, InverseEvaluationReport, InverseParamMetrics,
+    InverseSamplePrediction,
+};
 pub use trainer_resnet::PhysicsResNetTrainer;
 pub use trainer_temporal::{train_multistep_temporal, PhysicsTemporalTrainer};
 

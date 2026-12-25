@@ -247,6 +247,31 @@
     </section>
 
     <section class="card">
+      <h2>
+        <span>Stage 10: Ters Fizik (Inverse Physics — Yörüngeden Fizik Parametresi Tahmini)</span>
+        <span style="font-size:12px;color:var(--muted)" id="invMeta">12 görünmemiş test simülasyonu</span>
+      </h2>
+      <div class="result-grid" style="grid-template-columns:repeat(3,1fr)">
+        <div class="mini-kpi"><div class="l">Yerçekimi |g| (R² / MAE)</div><div class="v" style="color:var(--green)" id="invGrav">—</div></div>
+        <div class="mini-kpi"><div class="l">Esneklik e (R² / MAE)</div><div class="v" style="color:var(--accent)" id="invRest">—</div></div>
+        <div class="mini-kpi"><div class="l">Sürtünme μ (R² / MAE)</div><div class="v" style="color:var(--amber)" id="invFric">—</div></div>
+      </div>
+      <div style="overflow:auto;max-height:220px">
+        <table>
+          <thead>
+            <tr>
+              <th>Simülasyon</th>
+              <th>Gerçek |g| → Tahmin</th>
+              <th>Gerçek e → Tahmin</th>
+              <th>Gerçek μ → Tahmin</th>
+            </tr>
+          </thead>
+          <tbody id="invTable"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
       <h2><span>Eğitilmiş Deneyler (output/runs/*)</span></h2>
       <div style="overflow:auto">
         <table>
@@ -651,6 +676,31 @@
 
     loadRuns();
     loadRealTrajectories();
+
+    async function loadInverseReport() {
+      try {
+        const res = await fetch("./inverse_report.json");
+        if (!res.ok) return;
+        const r = await res.json();
+        document.getElementById("invMeta").textContent = `${r.num_simulations} test simülasyonu · ${r.seq_len} kare GRU kodlayıcı`;
+        document.getElementById("invGrav").textContent = `R² ${r.gravity.r2.toFixed(2)} · MAE ${r.gravity.mae.toFixed(2)} m/s²`;
+        document.getElementById("invRest").textContent = `R² ${r.restitution.r2.toFixed(2)} · MAE ${r.restitution.mae.toFixed(3)}`;
+        document.getElementById("invFric").textContent = `R² ${r.friction.r2.toFixed(2)} · MAE ${r.friction.mae.toFixed(3)}`;
+        const tbody = document.getElementById("invTable");
+        tbody.innerHTML = "";
+        for (const s of r.samples || []) {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td><strong>${s.simulation_id}</strong></td>
+            <td>${s.true_gravity.toFixed(2)} → <span style="color:var(--green)">${s.pred_gravity.toFixed(2)}</span> m/s²</td>
+            <td>${s.true_restitution.toFixed(2)} → <span style="color:var(--accent)">${s.pred_restitution.toFixed(2)}</span></td>
+            <td>${s.true_friction.toFixed(2)} → <span style="color:var(--amber)">${s.pred_friction.toFixed(2)}</span></td>
+          `;
+          tbody.appendChild(tr);
+        }
+      } catch (_) {}
+    }
+    loadInverseReport();
 
     // Serverless in-browser live 60 FPS rigid-body physics sandbox
     const sbCanvas = document.getElementById("sandboxCanvas");

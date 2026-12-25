@@ -54,6 +54,7 @@ fn main() -> Result<()> {
         "train-k10" => train_k10_command(args.get(2).map(Path::new)),
         "train-pinn" => train_pinn_command(args.get(2).map(Path::new)),
         "train-temporal" => train_temporal_command(args.get(2).map(Path::new)),
+        "train-inverse" => train_inverse_command(args.get(2).map(Path::new)),
         "evaluate" => {
             if args.len() < 3 {
                 eprintln!("Hata: Model yolu gerekli");
@@ -169,6 +170,7 @@ fn print_usage() {
     println!("  train-k10 [run_dir]       Direct K=10 multi-step training (Stage 7.3)");
     println!("  train-pinn [run_dir]      Physics-Informed K=10 training (Stage 9 PINN)");
     println!("  train-temporal [run_dir]  Stage 9 Temporal GRU K=10 training");
+    println!("  train-inverse [run_dir]   Stage 10 Inverse Physics (infer restitution/friction/gravity)");
     println!("  evaluate <model_path>     Eğitilmiş modeli test setinde değerlendirir");
     println!("  rollout <model> <steps> [options]  Sliding-window rollout evaluation");
     println!("  rollout-suite <model> [options]    Run 10/30/60-step evaluations");
@@ -914,6 +916,48 @@ fn train_temporal_command(explicit_run_dir: Option<&Path>) -> Result<()> {
     manifest.status = "trained".to_owned();
     manifest.save(&run_dir)?;
     println!("✅ Temporal GRU training complete: {}", model_path.display());
+    Ok(())
+}
+
+fn train_inverse_command(explicit_run_dir: Option<&Path>) -> Result<()> {
+    use burn::tensor::Device;
+    use experiment::{resolve_existing_run_dir, ExperimentManifest};
+    use training::{save_training_history_to_csv, train_and_evaluate_inverse_physics};
+
+    let run_dir = resolve_existing_run_dir(explicit_run_dir)?;
+    let mut manifest = ExperimentManifest::load(&run_dir)?;
+    manifest.verify_contract()?;
+
+    let train_path = manifest.verify_artifact("train_data", &run_dir)?;
+    let val_path = manifest.verify_artifact("validation_data", &run_dir)?;
+    let test_path = manifest.verify_artifact("test_data", &run_dir)?;
+    let stats_path = manifest.verify_artifact("normalization_stats", &run_dir)?;
+    let model_path = run_dir.join("inverse_model.bin");
+    let history_path = run_dir.join("inverse_training_history.csv");
+    let report_path = run_dir.join("inverse_test_report.json");
+
+    let device = Device::default();
+    device.seed(manifest.model_seed);
+
+    let (history, _report) = train_and_evaluate_inverse_physics(
+        &train_path,
+        &val_path,
+        &test_path,
+        &stats_path,
+        &model_path,
+        &report_path,
+        60,
+        60,
+        device,
+    )?;
+
+    save_training_history_to_csv(&history, &history_path)?;
+    manifest.record_artifact("inverse_model", &run_dir, &model_path)?;
+    manifest.record_artifact("inverse_training_history", &run_dir, &history_path)?;
+    manifest.record_artifact("inverse_test_report", &run_dir, &report_path)?;
+    manifest.status = "inverse_evaluated".to_owned();
+    manifest.save(&run_dir)?;
+    println!("✅ Inverse Physics report saved to: {}", report_path.display());
     Ok(())
 }
 
